@@ -32,6 +32,7 @@ USER_AGENT = (
 
 MANIFEST_COLUMNS = [
     "doc_id",
+    "status",
     "title",
     "source_org",
     "url",
@@ -470,6 +471,7 @@ def main() -> int:
     )
     parser.add_argument("--delay", type=float, default=2.2, help="Pause between HTTP requests in seconds (>=2.0)")
     parser.add_argument("--force", action="store_true", help="Re-download existing files even if sha256 matches")
+    parser.add_argument("--retry-failed", action="store_true", help="Retry rows marked status=failed_download")
     args = parser.parse_args()
 
     delay = max(2.0, args.delay)
@@ -487,6 +489,7 @@ def main() -> int:
 
     for idx, row in enumerate(rows, start=1):
         doc_id = (row.get("doc_id") or "").strip()
+        row_status = (row.get("status") or "active").strip().lower()
         title = (row.get("title") or "").strip()
         url = (row.get("url") or "").strip()
         fmt = (row.get("format") or "pdf").strip().lower()
@@ -499,19 +502,35 @@ def main() -> int:
             results.append(res)
             continue
 
+        if row_status == "excluded":
+            res.download_status = "excluded"
+            res.error = (row.get("notes") or "excluded").strip()
+            results.append(res)
+            continue
+
         dest_path = args.raw_dir / f"{doc_id}.{fmt}"
         print(f"[{idx}/{len(rows)}] Processing {doc_id}...", flush=True)
 
-        use_cached = False
+        use_local = False
+        is_manual_pickup = False
         if dest_path.exists() and not args.force:
             local_sha = compute_sha256(dest_path)
-            if not existing_sha or local_sha == existing_sha:
-                use_cached = True
+            if not existing_sha:
+                # File was placed in corpus/raw/<doc_id>.<fmt> manually
+                use_local = True
+                is_manual_pickup = True
+            elif local_sha == existing_sha:
+                use_local = True
 
-        if use_cached:
-            res.download_status = "cached"
+        if use_local:
+            res.download_status = "manual" if is_manual_pickup else "cached"
             res.local_path = dest_path
             res.retrieved_date = (row.get("retrieved_date") or "").strip() or today_iso
+        elif row_status == "failed_download" and not args.retry_failed and not args.force:
+            res.download_status = "failed_download"
+            res.error = (row.get("notes") or "previous download failed").strip()
+            results.append(res)
+            continue
         elif url:
             if http_requests_made > 0:
                 time.sleep(delay)
@@ -525,9 +544,13 @@ def main() -> int:
             if status == "downloaded":
                 res.local_path = dest_path
                 res.retrieved_date = today_iso
+                row["status"] = "active"
+            else:
+                row["status"] = "failed_download"
         else:
             res.download_status = "no_url"
             res.error = "No URL and no local file"
+            row["status"] = "failed_download"
 
         if res.local_path and fmt == "pdf":
             try:
@@ -540,7 +563,8 @@ def main() -> int:
 
         # Update manifest row WITHOUT erasing manual edits
         if res.local_path:
-            if res.download_status == "downloaded" or not (row.get("retrieved_date") or "").strip():
+            row["status"] = "active"
+            if res.download_status in ("downloaded", "manual") or not (row.get("retrieved_date") or "").strip():
                 row["retrieved_date"] = res.retrieved_date
             if res.sha256:
                 row["sha256"] = res.sha256
@@ -552,6 +576,8 @@ def main() -> int:
                 row["has_tables"] = res.has_tables
             if res.language and not res.garbled_text_layer:
                 row["language"] = res.language
+            if is_manual_pickup:
+                row["notes"] = merge_note(row.get("notes", ""), "manual download")
             if res.garbled_text_layer:
                 row["notes"] = merge_note(row.get("notes", ""), "garbled_text_layer: yes")
 

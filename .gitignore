@@ -1,5 +1,6 @@
 # Local corpus files (never commit raw documents)
 corpus/raw/
+data/chunks/
 
 # Python virtual environments
 .venv/

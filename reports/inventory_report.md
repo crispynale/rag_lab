@@ -3,7 +3,7 @@
 - **Дата запуска:** 2026-12-14
 - **Документов в манифесте:** 20
 - **Успешно обработано локально:** 13
-- **Ошибок скачивания:** 7
+- **Ошибок скачивания:** 0
 - **Документов с garbled_text_layer:** 0
 
 ## Сводная таблица
@@ -12,24 +12,24 @@
 |---|---|---:|---|---|---|---|---|---|
 | `sk_corp_gov_code_2026` | cached | 46 | digital (46/46, 100%) | ru | yes | 1 / 1 | 1 / 1 | — |
 | `kase_kegc_corp_gov_code` | cached | 41 | digital (37/41, 90%) | ru | yes | 3 / 3 | 1 / 11 | — |
-| `kmg_corp_secretary_reg` | error | — | — | — | — | — | — | Network/request error (attempt 3/3): HTTPSConnectionPool(host='www.kmg.kz', port=443): Read timed out. (read timeout=90) |
-| `qic_anticorruption_ru` | downloaded (HTTP 200) | 12 | digital (11/12, 92%) | ru | yes | 1 / 1 | 1 / 2 | — |
-| `kase_anticorruption_ru` | downloaded (HTTP 200) | 15 | digital (15/15, 100%) | ru | no | 0 / 0 | 0 / 0 | — |
-| `ke_anticorruption_ru` | downloaded (HTTP 200) | 14 | digital (14/14, 100%) | ru | yes | 1 / 1 | 2 / 4 | — |
-| `samruk_energy_anticorruption_ru` | error | — | — | — | — | — | — | Network/request error (attempt 3/3): HTTPSConnectionPool(host='www.samruk-energy.kz', port=443): Max retries exceeded with url: /images/company-group/politika.pdf (Caused by SSLError(SSLCertVerificationError(1, "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: Hostname mismatch, certificate is not valid for 'www.samruk-energy.kz'. (_ssl.c:1006)"))) |
-| `kmg_anticorruption_en` | error | — | — | — | — | — | — | Network/request error (attempt 3/3): HTTPSConnectionPool(host='www.kmg.kz', port=443): Read timed out. (read timeout=90) |
-| `halyk_finance_anticorruption_ru` | downloaded (HTTP 200) | 10 | digital (10/10, 100%) | ru | no | 0 / 0 | 0 / 0 | — |
-| `freedom_bank_anticorruption_ru` | error (HTTP 404) | — | — | — | — | — | — | HTTP 404 (Not Found) |
-| `rk_anticorruption_concept_2022_2026` | downloaded (HTTP 200) | 38 | digital (38/38, 100%) | en | yes | 12 / 13 | 12 / 17 | — |
-| `kase_audit_committee_policy_ru` | downloaded (HTTP 200) | 9 | digital (9/9, 100%) | ru | no | 0 / 0 | 0 / 0 | — |
-| `aitu_academic_policy_en` | error (HTTP 410) | — | — | — | — | — | — | HTTP 410 (Gone) |
-| `iitu_academic_policy_en` | downloaded (HTTP 200) | 29 | digital (28/29, 97%) | en | yes | 3 / 3 | 3 / 4 | — |
-| `nu_grad_academic_policy_en` | error (HTTP 404) | — | — | — | — | — | — | HTTP 404 () |
-| `kaznmu_academic_integrity_en` | downloaded (HTTP 200) | 30 | digital (30/30, 100%) | en | yes | 6 / 6 | 30 / 35 | — |
-| `almau_academic_integrity_en` | downloaded (HTTP 200) | 12 | digital (12/12, 100%) | en | yes | 2 / 2 | 2 / 13 | — |
-| `zhetysu_academic_integrity_en` | downloaded (HTTP 200) | 18 | digital (18/18, 100%) | en | yes | 6 / 9 | 7 / 32 | — |
-| `tau_academic_honesty_en` | downloaded (HTTP 200) | 6 | digital (6/6, 100%) | en | yes | 0 / 0 | 2 / 5 | — |
-| `nnc_anticorruption_ru` | error (HTTP 404) | — | — | — | — | — | — | HTTP 404 (Not Found) |
+| `kmg_corp_secretary_reg` | failed_download | — | — | — | — | — | — | 404 в браузере |
+| `qic_anticorruption_ru` | cached | 12 | digital (11/12, 92%) | ru | yes | 1 / 1 | 1 / 2 | — |
+| `kase_anticorruption_ru` | cached | 15 | digital (15/15, 100%) | ru | no | 0 / 0 | 0 / 0 | — |
+| `ke_anticorruption_ru` | cached | 14 | digital (14/14, 100%) | ru | yes | 1 / 1 | 2 / 4 | — |
+| `samruk_energy_anticorruption_ru` | failed_download | — | — | — | — | — | — | сайт недоступен |
+| `kmg_anticorruption_en` | manual | 27 | digital (27/27, 100%) | en | yes | 18 / 18 | 35 / 39 | — |
+| `halyk_finance_anticorruption_ru` | cached | 10 | digital (10/10, 100%) | ru | no | 0 / 0 | 0 / 0 | — |
+| `freedom_bank_anticorruption_ru` | failed_download | — | — | — | — | — | — | HTTP 404 |
+| `rk_anticorruption_concept_2022_2026` | cached | 38 | digital (38/38, 100%) | en | yes | 12 / 13 | 12 / 17 | — |
+| `kase_internal_audit_reg_ru` | cached | 9 | digital (9/9, 100%) | ru | no | 0 / 0 | 0 / 0 | — |
+| `aitu_academic_policy_en` | failed_download | — | — | — | — | — | — | HTTP 410 Gone |
+| `iitu_academic_policy_en` | cached | 29 | digital (28/29, 97%) | en | yes | 3 / 3 | 3 / 4 | — |
+| `nu_grad_academic_policy_en` | failed_download | — | — | — | — | — | — | HTTP 404 |
+| `kaznmu_academic_integrity_en` | cached | 30 | digital (30/30, 100%) | en | yes | 6 / 6 | 30 / 35 | — |
+| `almau_academic_integrity_en` | excluded | — | — | — | — | — | — | excluded: internal use only (в колонтитуле: 'This document is intended for internal use by employees of EI Almaty Management University. Transfer of the document to external interested parties is carried out upon a written request with the Rector permission') |
+| `zhetysu_academic_integrity_en` | cached | 18 | digital (18/18, 100%) | en | yes | 6 / 9 | 7 / 32 | — |
+| `tau_academic_honesty_en` | cached | 6 | digital (6/6, 100%) | en | yes | 0 / 0 | 2 / 5 | — |
+| `nnc_anticorruption_ru` | failed_download | — | — | — | — | — | — | HTTP 404; возможно повреждён текстовый слой |
 
 ## Детали по документам
 
@@ -53,12 +53,12 @@
 
 ### `kmg_corp_secretary_reg` — Положение о Корпоративном секретаре АО НК «КазМунайГаз»
 - **URL:** https://www.kmg.kz/upload/iblock/a6b/hvzm4uen0a72latf031hzsk02eb66x00/положение о Корпоративном секретаре АО НК КазМунайГаз new.pdf
-- **Статус:** error
-- **Ошибка:** Network/request error (attempt 3/3): HTTPSConnectionPool(host='www.kmg.kz', port=443): Read timed out. (read timeout=90)
+- **Статус:** failed_download
+- **Ошибка:** 404 в браузере
 
 ### `qic_anticorruption_ru` — Политика противодействия коррупции
 - **URL:** https://www.qic.kz/documents/ru/komplaens/Политика противодействия коррупции.pdf
-- **Статус:** downloaded (HTTP 200)
+- **Статус:** cached
 - **Размер:** 172.8 KB | **SHA-256:** `f2c8b9dd099984e332abe2f5da74223b603aa89b34322087b9861b6ea677b6bf`
 - **Язык (эвристика):** `ru` (cyr=99%, lat=1%, kk_spec=0 (0.0% of cyr))
 - **Качество текста:** `garbled_text_layer=no` (alpha=95.5%, weird=0.0%, pua=0, repl=0, ctrl=0, latin1_supp=0)
@@ -67,7 +67,7 @@
 
 ### `kase_anticorruption_ru` — Антикоррупционный стандарт
 - **URL:** https://kase.kz/uploads/anticorruption_standart_3795d39b65.pdf
-- **Статус:** downloaded (HTTP 200)
+- **Статус:** cached
 - **Размер:** 266.9 KB | **SHA-256:** `d2822664ef825bc3330a3873234c13e6a1ae2968fc2df9ddbe6368ca151eac4e`
 - **Язык (эвристика):** `ru` (cyr=100%, lat=0%, kk_spec=1 (0.0% of cyr))
 - **Качество текста:** `garbled_text_layer=no` (alpha=95.2%, weird=0.0%, pua=0, repl=0, ctrl=0, latin1_supp=0)
@@ -76,7 +76,7 @@
 
 ### `ke_anticorruption_ru` — Антикоррупционная политика
 - **URL:** https://ke.kz/upload/iblock/977/hjrr0t0ngxxd9903ftxhy1ob93vjxgv8.pdf
-- **Статус:** downloaded (HTTP 200)
+- **Статус:** cached
 - **Размер:** 351.0 KB | **SHA-256:** `8f6fc29c8a3dd8c0a712c51bf4be575f4c32f40877f9eeffcc7d39cfbcccb610`
 - **Язык (эвристика):** `ru` (cyr=100%, lat=0%, kk_spec=0 (0.0% of cyr))
 - **Качество текста:** `garbled_text_layer=no` (alpha=95.7%, weird=0.0%, pua=0, repl=0, ctrl=0, latin1_supp=0)
@@ -85,17 +85,21 @@
 
 ### `samruk_energy_anticorruption_ru` — Политика противодействия коррупции
 - **URL:** https://www.samruk-energy.kz/images/company-group/politika.pdf
-- **Статус:** error
-- **Ошибка:** Network/request error (attempt 3/3): HTTPSConnectionPool(host='www.samruk-energy.kz', port=443): Max retries exceeded with url: /images/company-group/politika.pdf (Caused by SSLError(SSLCertVerificationError(1, "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: Hostname mismatch, certificate is not valid for 'www.samruk-energy.kz'. (_ssl.c:1006)")))
+- **Статус:** failed_download
+- **Ошибка:** сайт недоступен
 
-### `kmg_anticorruption_en` — Anti-Corruption Policy
+### `kmg_anticorruption_en` — KazMunayGas Group Anti-Corruption Policy
 - **URL:** https://www.kmg.kz/upload/medialibrary/078/ljm2a6ifayrh7iuchbk3gvajfxy4kj8m/Anti-Corruption Policy.pdf
-- **Статус:** error
-- **Ошибка:** Network/request error (attempt 3/3): HTTPSConnectionPool(host='www.kmg.kz', port=443): Read timed out. (read timeout=90)
+- **Статус:** manual
+- **Размер:** 321.3 KB | **SHA-256:** `f281d62326a9e845e0bec462b3b60c0e3e8f3c32311949a91c292e0c321e4a63`
+- **Язык (эвристика):** `en` (cyr=0%, lat=100%, kk_spec=0 (0.0% of cyr))
+- **Качество текста:** `garbled_text_layer=no` (alpha=94.8%, weird=0.1%, pua=0, repl=0, ctrl=0, latin1_supp=0)
+- **Таблицы:** `has_tables=yes` | PyMuPDF: 18 strict (18 raw) | pdfplumber: 35 strict (39 raw) | примеры страниц: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+- **Фрагмент извлечённого текста:** `NC KazMunayGas JSC Title: KazMunayGas Group Anti-Corruption Policy Type: Policy KMG-VND-4058.2-47 p. 1 of 27 Drafted by: Sh. Nurbayeva dated ___ _______ 20__ г. Checked by: G. Moldagaliyeva dated ____ _______20__ г. Approved by the Board of...`
 
 ### `halyk_finance_anticorruption_ru` — Антикоррупционная политика
 - **URL:** https://halykfinance.kz/download/files/company-documents/ac_policy2025.pdf
-- **Статус:** downloaded (HTTP 200)
+- **Статус:** cached
 - **Размер:** 198.8 KB | **SHA-256:** `71cb0599d30d52a076a084830bb20a8931a0c6b8f59a8e779c5776adf5bfe5dc`
 - **Язык (эвристика):** `ru` (cyr=100%, lat=0%, kk_spec=0 (0.0% of cyr))
 - **Качество текста:** `garbled_text_layer=no` (alpha=96.6%, weird=0.0%, pua=0, repl=0, ctrl=0, latin1_supp=0)
@@ -104,21 +108,21 @@
 
 ### `freedom_bank_anticorruption_ru` — Антикоррупционная политика
 - **URL:** https://bankffin.kz/storage/docs/1zn4ZTxo5jvKMEqFVMq8IhcHyEQtBIl2fUOBlyFS.pdf
-- **Статус:** error (HTTP 404)
-- **Ошибка:** HTTP 404 (Not Found)
+- **Статус:** failed_download
+- **Ошибка:** HTTP 404
 
 ### `rk_anticorruption_concept_2022_2026` — Концепция антикоррупционной политики Республики Казахстан на 2022–2026 годы
 - **URL:** https://www.gov.kz/uploads/2023/2/24/344c53f5eef91f537ebd6f6a097c8811_original.499061.pdf
-- **Статус:** downloaded (HTTP 200)
+- **Статус:** cached
 - **Размер:** 487.4 KB | **SHA-256:** `3a29ccddad0c6c2c6fb5f572504b19c899c6788c07f63434c6c1f5d75ae741b7`
 - **Язык (эвристика):** `en` (cyr=0%, lat=100%, kk_spec=0 (0.0% of cyr))
 - **Качество текста:** `garbled_text_layer=no` (alpha=95.3%, weird=0.2%, pua=0, repl=0, ctrl=0, latin1_supp=0)
 - **Таблицы:** `has_tables=yes` | PyMuPDF: 12 strict (13 raw) | pdfplumber: 12 strict (17 raw) | примеры страниц: [3, 27, 28, 29, 30, 31, 32, 33, 34, 35]
 - **Фрагмент извлечённого текста:** `APPROVED by the Decree of the President of the Republic of Kazakhstan No.802 dated 2 February 2022 Anti-Corruption Policy Concept of the Republic of Kazakhstan for 2022-2026 Nur-Sultan, 2022 2 CONTENT Section 1. Passport of the Concept ….……...`
 
-### `kase_audit_committee_policy_ru` — Политика Комитета по аудиту
+### `kase_internal_audit_reg_ru` — Положение о Службе внутреннего аудита
 - **URL:** https://kase.kz/uploads/pol_audit_b6eca7435a.pdf
-- **Статус:** downloaded (HTTP 200)
+- **Статус:** cached
 - **Размер:** 206.3 KB | **SHA-256:** `0046198594b41cba44863e5f2b10365accfd5eed09c0db24b59a36cca3884fca`
 - **Язык (эвристика):** `ru` (cyr=100%, lat=0%, kk_spec=0 (0.0% of cyr))
 - **Качество текста:** `garbled_text_layer=no` (alpha=96.2%, weird=0.0%, pua=0, repl=0, ctrl=0, latin1_supp=0)
@@ -127,12 +131,12 @@
 
 ### `aitu_academic_policy_en` — Academic Policy
 - **URL:** https://astanait.edu.kz/wp-content/uploads/2020/08/%D0%90%D0%BA%D0%B0%D0%B4%D0%B5%D0%BC-%D0%BF%D0%BE%D0%BB%D0%B8%D1%82_13_04_%D0%B4%D0%BB%D1%8F-%D1%81%D0%B0%D0%B8%CC%86%D1%82%D0%B0-eng.pdf
-- **Статус:** error (HTTP 410)
-- **Ошибка:** HTTP 410 (Gone)
+- **Статус:** failed_download
+- **Ошибка:** HTTP 410 Gone
 
 ### `iitu_academic_policy_en` — Academic Policy
 - **URL:** https://iitu.edu.kz/documents/2984/Academic_Policy.pdf
-- **Статус:** downloaded (HTTP 200)
+- **Статус:** cached
 - **Размер:** 1962.4 KB | **SHA-256:** `4c559aeaf266f856d8943552bce8b08e75fbfffa1ef6c72815f6bc089520c535`
 - **Язык (эвристика):** `en` (cyr=0%, lat=100%, kk_spec=0 (0.0% of cyr))
 - **Качество текста:** `garbled_text_layer=no` (alpha=90.4%, weird=0.3%, pua=118, repl=0, ctrl=0, latin1_supp=0)
@@ -141,12 +145,12 @@
 
 ### `nu_grad_academic_policy_en` — Academic Policies and Procedures for Graduate Programs
 - **URL:** https://regulations.nu.edu.kz/bitstream/123456789/1100/1/Academic%20Policies%20and%20Procedures%20for%20Graduate%20Programs%20of%20Nazarbayev%20University.pdf
-- **Статус:** error (HTTP 404)
-- **Ошибка:** HTTP 404 ()
+- **Статус:** failed_download
+- **Ошибка:** HTTP 404
 
 ### `kaznmu_academic_integrity_en` — Code of Academic Integrity of Students
 - **URL:** https://imf.kaznmu.edu.kz/wp-content/uploads/2024/03/Code-of-Academic-Integrity-of-Students-of-the-NJSC-S.D.Asfendiyarov-Kazakh-National-Medical-University.pdf
-- **Статус:** downloaded (HTTP 200)
+- **Статус:** cached
 - **Размер:** 996.1 KB | **SHA-256:** `f1205db949adde5be33e9840e273849756af30fef536dc98078736b3d225d162`
 - **Язык (эвристика):** `en` (cyr=0%, lat=100%, kk_spec=0 (0.0% of cyr))
 - **Качество текста:** `garbled_text_layer=no` (alpha=96.0%, weird=0.2%, pua=0, repl=0, ctrl=0, latin1_supp=0)
@@ -155,16 +159,12 @@
 
 ### `almau_academic_integrity_en` — Rules of Academic Integrity
 - **URL:** https://almau.edu.kz/wp-content/uploads/2024/08/Rules-of-Academic-Integrity.pdf
-- **Статус:** downloaded (HTTP 200)
-- **Размер:** 515.5 KB | **SHA-256:** `009bf6b8fa30f8e1de0c97f368e0d89434d9805fe19fb5e495303dc6965a5d05`
-- **Язык (эвристика):** `en` (cyr=0%, lat=100%, kk_spec=0 (0.0% of cyr))
-- **Качество текста:** `garbled_text_layer=no` (alpha=87.9%, weird=0.4%, pua=51, repl=0, ctrl=0, latin1_supp=0)
-- **Таблицы:** `has_tables=yes` | PyMuPDF: 2 strict (2 raw) | pdfplumber: 2 strict (13 raw) | примеры страниц: [1, 11]
-- **Фрагмент извлечённого текста:** `This document is intended for internal use by employees of EI "Almaty Management University". Transfer of the document to external interested parties is carried out upon a written request with the Rector's permission Document type: Rules Co...`
+- **Статус:** excluded
+- **Ошибка:** excluded: internal use only (в колонтитуле: 'This document is intended for internal use by employees of EI Almaty Management University. Transfer of the document to external interested parties is carried out upon a written request with the Rector permission')
 
 ### `zhetysu_academic_integrity_en` — Academic Integrity Policy
 - **URL:** https://zhetysu.edu.kz/wp-content/uploads/2022/05/academic-intergrity-policy-%d0%be%d0%bb%d0%b8%d1%82%d0%b8%d0%ba%d0%b0-%d0%b0%d0%ba%d0%b0%d0%b4%d0%b5%d0%bc-%d1%87%d0%b5%d1%81-1.pdf
-- **Статус:** downloaded (HTTP 200)
+- **Статус:** cached
 - **Размер:** 534.1 KB | **SHA-256:** `1bc0868d58328b63588f95a4a9ee64892058435ba7a33e942e3694343405ade3`
 - **Язык (эвристика):** `en` (cyr=0%, lat=100%, kk_spec=0 (0.0% of cyr))
 - **Качество текста:** `garbled_text_layer=no` (alpha=86.7%, weird=0.0%, pua=9, repl=0, ctrl=0, latin1_supp=0)
@@ -173,7 +173,7 @@
 
 ### `tau_academic_honesty_en` — Code of Academic Honesty
 - **URL:** https://tau-edu.kz/media/docs/Кодекс-акад-честности-АНГ.pdf
-- **Статус:** downloaded (HTTP 200)
+- **Статус:** cached
 - **Размер:** 284.5 KB | **SHA-256:** `505447f9e8392a5d69514f72c1d8c5080c79cf843d9aa4e245fa8f722278adc7`
 - **Язык (эвристика):** `en` (cyr=0%, lat=100%, kk_spec=0 (0.0% of cyr))
 - **Качество текста:** `garbled_text_layer=no` (alpha=95.6%, weird=0.1%, pua=0, repl=0, ctrl=0, latin1_supp=0)
@@ -182,5 +182,5 @@
 
 ### `nnc_anticorruption_ru` — Антикоррупционная политика (Приложение 1)
 - **URL:** https://www.nnc.kz/assets/Приложение 1.pdf
-- **Статус:** error (HTTP 404)
-- **Ошибка:** HTTP 404 (Not Found)
+- **Статус:** failed_download
+- **Ошибка:** HTTP 404; возможно повреждён текстовый слой

@@ -7,24 +7,34 @@
 
 ## Структура
 
-- `corpus/manifest.csv` — реестр документов корпуса (версионируется в git).
-- `corpus/raw/` — локальные копии скачанных файлов (игнорируется git).
-- `scripts/inventory.py` — скачивание и техническая проверка документов корпуса.
-- `reports/inventory_report.md` — автоматически генерируемый отчёт инвентаризации.
+- `corpus/manifest.csv` — реестр документов корпуса (`status`: `active` / `excluded` / `failed_download`, коммитится).
+- `corpus/raw/` — локальные копии скачанных файлов (в `.gitignore`).
+- `scripts/inventory.py` — вежливое скачивание, подхват ручных файлов и техническая проверка PDF.
+- `scripts/docling_compare.py` — сравнение Docling vs PyMuPDF vs pdfplumber (запуск в `.venv-docling`).
+- `rag_lab/ingest/` — конфигурируемый ingest-пайплайн (`parsers.py`, `cleaning.py`, `chunkers.py`, `run_ingest.py`).
+- `configs/` — YAML-конфигурации прогонов ingest (`ingest_baseline.yaml`, `ingest_pymupdf4llm_recursive.yaml`, `ingest_docling_recursive.yaml`).
+- `data/chunks/<run_id>/` — результаты прогонов (`chunks.jsonl`, `run_config.yaml`, `run_meta.json`, `ingest_stats.md`, в `.gitignore`).
+- `tests/` — быстрые юнит-тесты (`pytest`).
+- `reports/` — отчёты инвентаризации и сэмплы Docling.
 - `docs/experiment_log.md` — журнал экспериментов.
 
-## Быстрый старт (Windows PowerShell)
+## Команды запуска (Windows PowerShell)
 
 ```powershell
-# Активация окружения
+# 1. Активация основного окружения
 .\.venv\Scripts\Activate.ps1
-
-# Установка зависимостей (если ещё не установлены)
 pip install -r requirements.txt
 
-# Запуск инвентаризации корпуса
+# 2. Инвентаризация корпуса (подхватывает также файлы, положенные вручную в corpus/raw/<doc_id>.pdf)
 python scripts/inventory.py
 
-# Опционально: сравнить извлечение таблиц через Docling на одном документе (требует установленный docling)
-python scripts/inventory.py --docling-sample
+# 3. Запуск ingest по конфигурации
+python -m rag_lab.ingest.run_ingest --config configs/ingest_baseline.yaml
+python -m rag_lab.ingest.run_ingest --config configs/ingest_pymupdf4llm_recursive.yaml
+
+# 4. Запуск Docling-парсера (использует отдельное окружение .venv-docling как подпроцесс)
+python -m rag_lab.ingest.run_ingest --config configs/ingest_docling_recursive.yaml
+
+# 5. Быстрые юнит-тесты
+pytest -v tests/test_ingest.py
 ```
