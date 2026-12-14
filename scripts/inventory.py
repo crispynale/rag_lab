@@ -1,9 +1,11 @@
 """Corpus inventory tool for rag_lab.
 
-Reads corpus/manifest.csv, politely downloads listed URLs into corpus/raw/,
-inspects PDFs (SHA-256, page count, text layer, language, table heuristics),
-updates manifest.csv without overwriting manual columns, and writes
-reports/inventory_report.md.
+Reads corpus/manifest.csv, politely downloads listed URLs into corpus/raw/
+(90s read timeout, up to 2 retries on transient errors, >=2s pause between
+requests, no crawling or protection bypass), inspects PDFs with PyMuPDF and
+pdfplumber (SHA-256, page count, text layer, garbled text detection, language,
+strict >=2x2 non-empty table check), updates manifest.csv without erasing manual
+edits, and writes reports/inventory_report.md.
 """
 
 from __future__ import annotations
@@ -19,12 +21,12 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import quote, urlsplit, urlunsplit
 
-import pymupdf
 import pdfplumber
+import pymupdf
 import requests
 
 USER_AGENT = (
-    "rag-lab-academic-inventory/0.1 "
+    "rag-lab-academic-inventory/0.2 "
     "(Master thesis research on corporate RAG; polite single-URL fetcher)"
 )
 
@@ -49,6 +51,11 @@ MANIFEST_COLUMNS = [
 
 KAZAKH_SPECIFIC_CHARS = set("әіңғүұқөһӘІҢҒҮҰҚӨҺ")
 
+# Characters considered normal in Russian/English/Kazakh business & legal documents
+ALLOWED_PUNCT_AND_SYMBOLS = set(
+    ".,:;!?()[]{}/\\\"'`~@#$%^&*-_+=<>|№§«»—–…•·°©®™€$₸£¥"
+)
+
 
 @dataclass
 class InspectionResult:
@@ -69,16 +76,19 @@ class InspectionResult:
     language: str = ""
     lang_stats: str = ""
     has_tables: str = "unknown"
-    pymupdf_tables: int = 0
-    pdfplumber_tables: int = 0
+    pymupdf_tables_strict: int = 0
+    pymupdf_tables_raw: int = 0
+    pdfplumber_tables_strict: int = 0
+    pdfplumber_tables_raw: int = 0
     table_pages_sample: List[int] = field(default_factory=list)
     sample_snippet: str = ""
-    encoding_warning: str = ""
+    garbled_text_layer: bool = False
+    encoding_stats: str = ""
     retrieved_date: str = ""
 
 
 def normalize_url(raw_url: str) -> str:
-    """Percent-encode non-ASCII characters and spaces in URL path/query."""
+    """Percent-encode Cyrillic, spaces, and unsafe characters while keeping existing %XX."""
     parts = urlsplit(raw_url.strip())
     encoded_path = quote(parts.path, safe="/%:@!$&'()*+,;=-._~")
     encoded_query = quote(parts.query, safe="=&%:@!$'()*+,;/-._~")
@@ -130,17 +140,76 @@ def clean_snippet(text: str, max_len: int = 240) -> str:
     return collapsed
 
 
-def check_text_quality(text: str) -> str:
-    if not text:
-        return ""
-    repl_count = text.count("\ufffd")
-    pua_count = sum(1 for ch in text if 0xE000 <= ord(ch) <= 0xF8FF)
-    warnings = []
-    if repl_count > 5:
-        warnings.append(f"replacement_chars={repl_count}")
-    if pua_count > 5:
-        warnings.append(f"private_use_glyphs={pua_count}")
-    return ", ".join(warnings)
+def analyze_text_quality(text: str) -> Tuple[bool, str]:
+    """Detect garbled / broken-encoding PDF text layers."""
+    non_ws = [ch for ch in text if not ch.isspace()]
+    total = len(non_ws)
+    if total < 50:
+        return False, f"chars={total}"
+
+    repl_count = sum(1 for ch in non_ws if ch == "\ufffd")
+    pua_count = sum(1 for ch in non_ws if 0xE000 <= ord(ch) <= 0xF8FF)
+    ctrl_count = sum(1 for ch in non_ws if ord(ch) < 32)
+    # Latin-1 Supplement (0x00C0..0x00FF) often appears when Win-1251 Cyrillic is mis-decoded
+    latin1_supp = sum(1 for ch in non_ws if 0x00C0 <= ord(ch) <= 0x00FF)
+
+    alpha_std = 0
+    weird_count = 0
+    for ch in non_ws:
+        code = ord(ch)
+        is_cyr = (0x0400 <= code <= 0x04FF)
+        is_lat = (0x0041 <= code <= 0x005A) or (0x0061 <= code <= 0x007A)
+        is_dig = (0x0030 <= code <= 0x0039)
+        if is_cyr or is_lat:
+            alpha_std += 1
+        elif is_dig or ch in ALLOWED_PUNCT_AND_SYMBOLS:
+            pass
+        else:
+            weird_count += 1
+
+    garbage_ratio = weird_count / total
+    alpha_ratio = alpha_std / total
+    latin1_ratio = latin1_supp / total
+
+    # Garbled if:
+    # - >5% non-standard/garbage glyphs (including PUA, replacement, control, broken font maps)
+    # - OR >3% Latin-1 supplement mojibake
+    # - OR standard Cyrillic/Latin letters are <45% of non-whitespace text
+    is_garbled = (
+        garbage_ratio >= 0.05
+        or latin1_ratio >= 0.03
+        or (total >= 200 and alpha_ratio < 0.45)
+    )
+
+    stats = (
+        f"alpha={alpha_ratio:.1%}, weird={garbage_ratio:.1%}, "
+        f"pua={pua_count}, repl={repl_count}, ctrl={ctrl_count}, latin1_supp={latin1_supp}"
+    )
+    return is_garbled, stats
+
+
+def is_valid_table(grid: Optional[List[List[Optional[str]]]]) -> bool:
+    """Strict table check: >=2 non-empty rows, >=2 non-empty cols, >=3 non-empty cells."""
+    if not grid:
+        return False
+
+    non_empty_rows = 0
+    non_empty_cols = set()
+    non_empty_cells = 0
+
+    for row in grid:
+        if not row:
+            continue
+        row_has_content = False
+        for col_idx, cell in enumerate(row):
+            if cell is not None and str(cell).strip():
+                row_has_content = True
+                non_empty_cols.add(col_idx)
+                non_empty_cells += 1
+        if row_has_content:
+            non_empty_rows += 1
+
+    return non_empty_rows >= 2 and len(non_empty_cols) >= 2 and non_empty_cells >= 3
 
 
 def download_file(
@@ -148,37 +217,62 @@ def download_file(
     url: str,
     dest_path: Path,
     expected_format: str,
-    timeout: int = 30,
+    connect_timeout: int = 15,
+    read_timeout: int = 90,
+    retries: int = 2,
+    retry_pause: float = 3.0,
 ) -> Tuple[str, Optional[int], str]:
-    """Download a single URL politely. Does not bypass 403/404 or protections."""
+    """Download a single URL politely with retries on transient errors.
+
+    Does NOT bypass 403/404 or anti-bot protections.
+    """
     norm_url = normalize_url(url)
-    try:
-        resp = session.get(norm_url, timeout=timeout, allow_redirects=True)
-    except requests.RequestException as exc:
-        return "error", None, f"Network/request error: {exc}"
+    last_err = ""
+    last_code: Optional[int] = None
 
-    if resp.status_code != 200:
-        return (
-            "error",
-            resp.status_code,
-            f"HTTP {resp.status_code} ({resp.reason})",
-        )
+    for attempt in range(retries + 1):
+        if attempt > 0:
+            time.sleep(retry_pause)
+        try:
+            resp = session.get(
+                norm_url,
+                timeout=(connect_timeout, read_timeout),
+                allow_redirects=True,
+            )
+        except requests.RequestException as exc:
+            last_err = f"Network/request error (attempt {attempt + 1}/{retries + 1}): {exc}"
+            last_code = None
+            continue
 
-    content = resp.content
-    if not content:
-        return "error", resp.status_code, "Empty response body"
+        last_code = resp.status_code
+        if resp.status_code in (401, 403, 404, 410):
+            # Do not retry or bypass access denial / missing resource
+            return "error", resp.status_code, f"HTTP {resp.status_code} ({resp.reason})"
 
-    if expected_format.lower() == "pdf" and not content.lstrip()[:5].startswith(b"%PDF-"):
-        ctype = resp.headers.get("Content-Type", "unknown")
-        return (
-            "error",
-            resp.status_code,
-            f"Response is not a valid PDF (Content-Type: {ctype}, first bytes: {content[:40]!r})",
-        )
+        if resp.status_code != 200:
+            last_err = f"HTTP {resp.status_code} ({resp.reason}) (attempt {attempt + 1}/{retries + 1})"
+            if 500 <= resp.status_code < 600 or resp.status_code == 429:
+                continue
+            return "error", resp.status_code, last_err
 
-    dest_path.parent.mkdir(parents=True, exist_ok=True)
-    dest_path.write_bytes(content)
-    return "downloaded", resp.status_code, ""
+        content = resp.content
+        if not content:
+            last_err = "Empty response body"
+            continue
+
+        if expected_format.lower() == "pdf" and not content.lstrip()[:5].startswith(b"%PDF-"):
+            ctype = resp.headers.get("Content-Type", "unknown")
+            return (
+                "error",
+                resp.status_code,
+                f"Response is not a valid PDF (Content-Type: {ctype}, first bytes: {content[:40]!r})",
+            )
+
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        dest_path.write_bytes(content)
+        return "downloaded", resp.status_code, ""
+
+    return "error", last_code, last_err or "Download failed after retries"
 
 
 def inspect_pdf(path: Path, res: InspectionResult) -> None:
@@ -188,8 +282,9 @@ def inspect_pdf(path: Path, res: InspectionResult) -> None:
 
     all_text_parts: List[str] = []
     pages_with_text = 0
-    pymupdf_table_count = 0
-    table_pages: List[int] = []
+    pymupdf_raw = 0
+    pymupdf_strict = 0
+    strict_pages: List[int] = []
 
     with pymupdf.open(path) as doc:
         res.pages = len(doc)
@@ -201,12 +296,15 @@ def inspect_pdf(path: Path, res: InspectionResult) -> None:
             if txt.strip():
                 all_text_parts.append(txt)
 
-            # Fast PyMuPDF table detection
             try:
                 tf = page.find_tables()
                 if tf and tf.tables:
-                    pymupdf_table_count += len(tf.tables)
-                    table_pages.append(idx + 1)
+                    pymupdf_raw += len(tf.tables)
+                    for tbl in tf.tables:
+                        grid = tbl.extract()
+                        if is_valid_table(grid):
+                            pymupdf_strict += 1
+                            strict_pages.append(idx + 1)
             except Exception:
                 pass
 
@@ -223,16 +321,21 @@ def inspect_pdf(path: Path, res: InspectionResult) -> None:
         res.text_extractable = "scan"
 
     full_text = "\n".join(all_text_parts)
+    is_garbled, enc_stats = analyze_text_quality(full_text)
+    res.garbled_text_layer = is_garbled and pages_with_text > 0
+    res.encoding_stats = enc_stats
+
     lang, lang_stats = detect_language(full_text)
     res.language = lang
     res.lang_stats = lang_stats
     res.sample_snippet = clean_snippet(full_text)
-    res.encoding_warning = check_text_quality(full_text)
-    res.pymupdf_tables = pymupdf_table_count
+    res.pymupdf_tables_raw = pymupdf_raw
+    res.pymupdf_tables_strict = pymupdf_strict
 
     # Cross-check tables with pdfplumber (all pages if <= 60, else first 30 + last 10)
-    plumber_tables = 0
-    plumber_pages: List[int] = []
+    plumber_raw = 0
+    plumber_strict = 0
+    plumber_strict_pages: List[int] = []
     try:
         with pdfplumber.open(path) as pdf:
             total_p = len(pdf.pages)
@@ -243,60 +346,37 @@ def inspect_pdf(path: Path, res: InspectionResult) -> None:
             for i in indices:
                 found = pdf.pages[i].find_tables()
                 if found:
-                    plumber_tables += len(found)
-                    plumber_pages.append(i + 1)
+                    plumber_raw += len(found)
+                    for tbl in found:
+                        grid = tbl.extract()
+                        if is_valid_table(grid):
+                            plumber_strict += 1
+                            plumber_strict_pages.append(i + 1)
     except Exception as exc:
         res.error = (res.error + "; " if res.error else "") + f"pdfplumber warning: {exc}"
 
-    res.pdfplumber_tables = plumber_tables
-    merged_pages = sorted(set(table_pages) | set(plumber_pages))
-    res.table_pages_sample = merged_pages[:10]
+    res.pdfplumber_tables_raw = plumber_raw
+    res.pdfplumber_tables_strict = plumber_strict
+    res.table_pages_sample = sorted(set(strict_pages) | set(plumber_strict_pages))[:10]
 
-    if res.text_extractable == "scan" and pymupdf_table_count == 0 and plumber_tables == 0:
+    if res.text_extractable == "scan" and pymupdf_strict == 0 and plumber_strict == 0:
         res.has_tables = "unknown"
-    elif pymupdf_table_count > 0 or plumber_tables > 0:
+    elif pymupdf_strict > 0 or plumber_strict > 0:
         res.has_tables = "yes"
     else:
         res.has_tables = "no"
 
 
-def run_docling_comparison(sample_path: Path, sample_doc_id: str) -> str:
-    """Optional Docling check on a single PDF to compare table extraction."""
-    try:
-        from docling.document_converter import DocumentConverter  # type: ignore
-    except ImportError:
-        return (
-            "Docling не установлен в текущем `.venv` (опциональная зависимость). "
-            "Чтобы запустить сравнение, установите `pip install docling` и запустите "
-            "`python scripts/inventory.py --docling-sample`."
-        )
-
-    t0 = time.perf_counter()
-    converter = DocumentConverter()
-    conv_res = converter.convert(str(sample_path))
-    elapsed = time.perf_counter() - t0
-    doc = conv_res.document
-    tables = getattr(doc, "tables", []) or []
-    lines = [
-        f"- **Документ:** `{sample_doc_id}` (`{sample_path.name}`)",
-        f"- **Время конвертации Docling:** {elapsed:.1f} с",
-        f"- **Найдено таблиц Docling:** {len(tables)}",
-    ]
-    if tables:
-        try:
-            first_md = tables[0].export_to_markdown()
-            preview = "\n".join(first_md.splitlines()[:8])
-            lines.append("- **Фрагмент первой таблицы (Markdown):**\n```markdown\n" + preview + "\n```")
-        except Exception as exc:
-            lines.append(f"- Не удалось экспортировать первую таблицу в Markdown: `{exc}`")
-    return "\n".join(lines)
+def merge_note(existing: str, tag: str) -> str:
+    existing = (existing or "").strip()
+    if tag in existing:
+        return existing
+    if not existing:
+        return tag
+    return f"{existing}; {tag}"
 
 
-def write_report(
-    report_path: Path,
-    results: List[InspectionResult],
-    docling_section: Optional[str] = None,
-) -> None:
+def write_report(report_path: Path, results: List[InspectionResult]) -> None:
     report_path.parent.mkdir(parents=True, exist_ok=True)
     today = date.today().isoformat()
 
@@ -307,11 +387,12 @@ def write_report(
         f"- **Документов в манифесте:** {len(results)}",
         f"- **Успешно обработано локально:** {sum(1 for r in results if r.local_path is not None)}",
         f"- **Ошибок скачивания:** {sum(1 for r in results if r.download_status == 'error')}",
+        f"- **Документов с garbled_text_layer:** {sum(1 for r in results if r.garbled_text_layer)}",
         "",
         "## Сводная таблица",
         "",
-        "| doc_id | Статус | Страниц | Текстовый слой | Язык | Таблицы (PyMuPDF / pdfplumber) | Размер (KB) | Ошибка |",
-        "|---|---|---:|---|---|---|---:|---|",
+        "| doc_id | Статус | Страниц | Текстовый слой | Язык | has_tables | PyMuPDF (strict/raw) | pdfplumber (strict/raw) | Проблемы / Ошибка |",
+        "|---|---|---:|---|---|---|---|---|---|",
     ]
 
     for r in results:
@@ -321,46 +402,51 @@ def write_report(
         else:
             text_str = r.text_extractable or "—"
         lang_str = r.language or "—"
-        tables_str = (
-            f"{r.has_tables} ({r.pymupdf_tables} / {r.pdfplumber_tables})"
-            if r.local_path
-            else "—"
-        )
-        size_kb = f"{r.file_size_bytes / 1024:.1f}" if r.file_size_bytes else "—"
-        err_str = r.error.replace("|", "\\|") if r.error else "—"
+        has_tbl_str = r.has_tables if r.local_path else "—"
+        pm_str = f"{r.pymupdf_tables_strict} / {r.pymupdf_tables_raw}" if r.local_path else "—"
+        pp_str = f"{r.pdfplumber_tables_strict} / {r.pdfplumber_tables_raw}" if r.local_path else "—"
+
+        issues = []
+        if r.garbled_text_layer:
+            issues.append("garbled_text_layer: yes")
+        if r.error:
+            issues.append(r.error.replace("|", "\\|"))
+        issue_str = "; ".join(issues) if issues else "—"
+
         status_str = (
             f"{r.download_status} (HTTP {r.http_status})"
             if r.http_status is not None
             else r.download_status
         )
         lines.append(
-            f"| `{r.doc_id}` | {status_str} | {pages_str} | {text_str} | {lang_str} | {tables_str} | {size_kb} | {err_str} |"
+            f"| `{r.doc_id}` | {status_str} | {pages_str} | {text_str} | {lang_str} | {has_tbl_str} | {pm_str} | {pp_str} | {issue_str} |"
         )
 
     lines.extend(["", "## Детали по документам", ""])
     for r in results:
         lines.append(f"### `{r.doc_id}` — {r.title}")
         lines.append(f"- **URL:** {r.url}")
-        lines.append(f"- **Статус:** {r.download_status}" + (f" (HTTP {r.http_status})" if r.http_status else ""))
+        lines.append(
+            f"- **Статус:** {r.download_status}"
+            + (f" (HTTP {r.http_status})" if r.http_status else "")
+        )
         if r.error:
             lines.append(f"- **Ошибка:** {r.error}")
         if r.local_path:
-            lines.append(f"- **SHA-256:** `{r.sha256}`")
+            lines.append(f"- **Размер:** {r.file_size_bytes / 1024:.1f} KB | **SHA-256:** `{r.sha256}`")
             lines.append(f"- **Язык (эвристика):** `{r.language or 'unknown'}` ({r.lang_stats})")
             lines.append(
-                f"- **Таблицы:** `{r.has_tables}` "
-                f"(PyMuPDF: {r.pymupdf_tables}, pdfplumber: {r.pdfplumber_tables}"
-                + (f", примеры страниц: {r.table_pages_sample}" if r.table_pages_sample else "")
-                + ")"
+                f"- **Качество текста:** `garbled_text_layer={'yes' if r.garbled_text_layer else 'no'}` ({r.encoding_stats})"
             )
-            if r.encoding_warning:
-                lines.append(f"- **Предупреждение по кодировке:** {r.encoding_warning}")
+            lines.append(
+                f"- **Таблицы:** `has_tables={r.has_tables}` | "
+                f"PyMuPDF: {r.pymupdf_tables_strict} strict ({r.pymupdf_tables_raw} raw) | "
+                f"pdfplumber: {r.pdfplumber_tables_strict} strict ({r.pdfplumber_tables_raw} raw)"
+                + (f" | примеры страниц: {r.table_pages_sample}" if r.table_pages_sample else "")
+            )
             if r.sample_snippet:
                 lines.append(f"- **Фрагмент извлечённого текста:** `{r.sample_snippet}`")
         lines.append("")
-
-    if docling_section:
-        lines.extend(["## Опциональное сравнение с Docling", "", docling_section, ""])
 
     report_path.write_text("\n".join(lines), encoding="utf-8")
 
@@ -382,9 +468,8 @@ def main() -> int:
         type=Path,
         default=Path(__file__).resolve().parent.parent / "reports" / "inventory_report.md",
     )
-    parser.add_argument("--delay", type=float, default=2.5, help="Pause between HTTP requests in seconds (>=2.0)")
-    parser.add_argument("--force-download", action="store_true", help="Re-download existing files")
-    parser.add_argument("--docling-sample", action="store_true", help="Run optional Docling comparison on first digital PDF")
+    parser.add_argument("--delay", type=float, default=2.2, help="Pause between HTTP requests in seconds (>=2.0)")
+    parser.add_argument("--force", action="store_true", help="Re-download existing files even if sha256 matches")
     args = parser.parse_args()
 
     delay = max(2.0, args.delay)
@@ -400,11 +485,12 @@ def main() -> int:
     http_requests_made = 0
     today_iso = date.today().isoformat()
 
-    for row in rows:
+    for idx, row in enumerate(rows, start=1):
         doc_id = (row.get("doc_id") or "").strip()
         title = (row.get("title") or "").strip()
         url = (row.get("url") or "").strip()
         fmt = (row.get("format") or "pdf").strip().lower()
+        existing_sha = (row.get("sha256") or "").strip().lower()
 
         res = InspectionResult(doc_id=doc_id, title=title, url=url, fmt=fmt)
         if not doc_id:
@@ -414,15 +500,24 @@ def main() -> int:
             continue
 
         dest_path = args.raw_dir / f"{doc_id}.{fmt}"
+        print(f"[{idx}/{len(rows)}] Processing {doc_id}...", flush=True)
 
-        if dest_path.exists() and not args.force_download:
+        use_cached = False
+        if dest_path.exists() and not args.force:
+            local_sha = compute_sha256(dest_path)
+            if not existing_sha or local_sha == existing_sha:
+                use_cached = True
+
+        if use_cached:
             res.download_status = "cached"
             res.local_path = dest_path
             res.retrieved_date = (row.get("retrieved_date") or "").strip() or today_iso
         elif url:
             if http_requests_made > 0:
                 time.sleep(delay)
-            status, code, err = download_file(session, url, dest_path, fmt)
+            status, code, err = download_file(
+                session, url, dest_path, fmt, connect_timeout=15, read_timeout=90, retries=2
+            )
             http_requests_made += 1
             res.download_status = status
             res.http_status = code
@@ -443,11 +538,9 @@ def main() -> int:
             res.file_size_bytes = res.local_path.stat().st_size
             res.sha256 = compute_sha256(res.local_path)
 
-        # Update manifest row WITHOUT erasing manual fields
+        # Update manifest row WITHOUT erasing manual edits
         if res.local_path:
-            if res.retrieved_date and not (row.get("retrieved_date") or "").strip():
-                row["retrieved_date"] = res.retrieved_date
-            elif res.download_status == "downloaded":
+            if res.download_status == "downloaded" or not (row.get("retrieved_date") or "").strip():
                 row["retrieved_date"] = res.retrieved_date
             if res.sha256:
                 row["sha256"] = res.sha256
@@ -457,27 +550,20 @@ def main() -> int:
                 row["text_extractable"] = res.text_extractable
             if res.has_tables:
                 row["has_tables"] = res.has_tables
-            if res.language and not (row.get("language") or "").strip():
+            if res.language and not res.garbled_text_layer:
                 row["language"] = res.language
+            if res.garbled_text_layer:
+                row["notes"] = merge_note(row.get("notes", ""), "garbled_text_layer: yes")
 
         results.append(res)
 
-    # Write updated manifest.csv preserving column order
     with args.manifest.open("w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=MANIFEST_COLUMNS, extrasaction="ignore")
         writer.writeheader()
         for row in rows:
             writer.writerow({col: row.get(col, "") for col in MANIFEST_COLUMNS})
 
-    docling_section = None
-    if args.docling_sample:
-        sample = next((r for r in results if r.local_path and r.text_extractable == "digital"), None)
-        if sample and sample.local_path:
-            docling_section = run_docling_comparison(sample.local_path, sample.doc_id)
-        else:
-            docling_section = "Нет подходящего цифрового PDF для сравнения с Docling."
-
-    write_report(args.report, results, docling_section=docling_section)
+    write_report(args.report, results)
     print(f"Inventory complete. Updated {args.manifest} and wrote {args.report}.")
     return 0
 

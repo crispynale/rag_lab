@@ -3,6 +3,7 @@ corpus/raw/
 
 # Python virtual environments
 .venv/
+.venv-*/
 venv/
 env/
 
