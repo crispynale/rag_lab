@@ -1,0 +1,11 @@
+exp_prefix: smoke
+goldset: eval/smoke_goldset.jsonl
+seed: 42
+ingest_runs:
+  - grid_pymupdf_text_recursive_400_60
+  - grid_docling_md_recursive_400_60
+retrieval_configs:
+  - configs/retrieval/bm25_stem.yaml
+  - configs/retrieval/dense_e5s.yaml
+  - configs/retrieval/hybrid_rrf.yaml
+  - configs/retrieval/hybrid_rrf_bge.yaml

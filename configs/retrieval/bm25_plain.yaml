@@ -1,0 +1,9 @@
+name: bm25_plain
+mode: bm25
+candidate_depth: 50
+bm25:
+  k1: 1.2
+  b: 0.75
+  tokenization: plain
+  use_stopwords: true
+rerank: none

@@ -2,6 +2,7 @@ seed: 42
 model: gpt-6-luna
 prompt_version: v1.0
 target_total_questions: 180
+max_cost_usd: 1.0
 min_passage_tokens: 150
 max_passage_tokens: 350
 min_passages_per_doc: 8
@@ -15,7 +16,6 @@ distribution:
   multi_section: 0.10
   cross_lingual: 0.12
   unanswerable: 0.13
-# Approximate pricing per 1M tokens (USD) for rough cost estimation in meta.json
 pricing_per_1m:
-  input_usd: 2.50
-  output_usd: 10.00
+  input_usd: 0.10
+  output_usd: 0.50

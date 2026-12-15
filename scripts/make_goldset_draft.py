@@ -35,6 +35,7 @@ sys.path.insert(0, str(ROOT))
 from rag_lab.ingest.chunkers import TokenCounter
 from rag_lab.ingest.cleaning import clean_blocks, detect_pdf_header_footer_map
 from rag_lab.ingest.parsers import parse_document
+from rag_lab.secrets import get_openai_key_with_source
 
 EVAL_DIR = ROOT / "eval"
 PROMPT_VERSION = "v1.0"
@@ -448,11 +449,11 @@ def main() -> int:
         print("Passage preparation complete (--prepare-passages-only). No OpenAI API calls made.")
         return 0
 
-    api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    api_key, key_source = get_openai_key_with_source()
+    print(f"ключ найден: {'да' if api_key else 'нет'}, источник: {key_source}", flush=True)
     if not api_key:
         print(
-            "ERROR: Environment variable OPENAI_API_KEY is not set. "
-            "Set $env:OPENAI_API_KEY in your shell and re-run. Stopping without API calls.",
+            "ERROR: OpenAI API key not found via OPENAI_API_KEY env or configs/local_paths.yaml. Stopping.",
             file=sys.stderr,
         )
         return 2
@@ -461,6 +462,10 @@ def main() -> int:
 
     client = OpenAI(api_key=api_key)
     model = str(cfg.get("model", "gpt-6-luna"))
+    pricing = cfg.get("pricing_per_1m") or {}
+    in_price = float(pricing.get("input_usd", 0.10))
+    out_price = float(pricing.get("output_usd", 0.50))
+    max_cost_usd = float(cfg.get("max_cost_usd", 1.0))
     tasks = _schedule_tasks(passages, cfg, pilot_n=args.pilot)
 
     records: List[Dict[str, Any]] = []
@@ -468,15 +473,31 @@ def main() -> int:
     total_in_tok = 0
     total_out_tok = 0
     api_calls = 0
+    stopped_by_budget = False
     created_at = datetime.now(timezone.utc).isoformat()
 
     for idx, (qtype, pa, pb) in enumerate(tasks, start=1):
+        cur_cost = (total_in_tok / 1_000_000) * in_price + (total_out_tok / 1_000_000) * out_price
+        if cur_cost >= max_cost_usd:
+            stopped_by_budget = True
+            print(f"[BUDGET] Reached max_cost_usd={max_cost_usd:.2f} (est=${cur_cost:.4f}); stopping and saving.", flush=True)
+            break
+
         doc_lang = pa["language"] if pa["language"] in ("ru", "en") else "ru"
         target_lang = ("en" if doc_lang == "ru" else "ru") if qtype == "cross_lingual" else doc_lang
         prompt = _build_user_prompt(qtype, target_lang, pa, pb)
 
         api_calls += 1
-        data, in_t, out_t = _call_openai_json(client, model, prompt)
+        try:
+            data, in_t, out_t = _call_openai_json(client, model, prompt)
+        except Exception as exc:
+            err_name = type(exc).__name__
+            print(f"[API ERROR] call {api_calls} ({qtype}/{pa['doc_id']}): {err_name}: {str(exc)[:180]}", flush=True)
+            if api_calls == 1:
+                print("First API call failed; aborting run.", file=sys.stderr)
+                return 3
+            rejected.append({"idx": idx, "qtype": qtype, "doc_id": pa["doc_id"], "reason": f"api_error:{err_name}"})
+            continue
         total_in_tok += in_t
         total_out_tok += out_t
 
@@ -538,10 +559,7 @@ def main() -> int:
         for r in records:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
 
-    pricing = cfg.get("pricing_per_1m") or {}
-    est_cost = (total_in_tok / 1_000_000) * float(pricing.get("input_usd", 2.5)) + (
-        total_out_tok / 1_000_000
-    ) * float(pricing.get("output_usd", 10.0))
+    est_cost = (total_in_tok / 1_000_000) * in_price + (total_out_tok / 1_000_000) * out_price
 
     meta = {
         "mode": f"pilot_{args.pilot}" if args.pilot else "full",
@@ -556,6 +574,8 @@ def main() -> int:
         "prompt_tokens": total_in_tok,
         "completion_tokens": total_out_tok,
         "estimated_cost_usd": round(est_cost, 4),
+        "max_cost_usd": max_cost_usd,
+        "stopped_by_budget": stopped_by_budget,
     }
     (EVAL_DIR / f"{out_prefix}_meta.json").write_text(
         json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"

@@ -1,0 +1,17 @@
+name: hybrid_rrf_bge
+mode: hybrid
+candidate_depth: 50
+bm25:
+  k1: 1.2
+  b: 0.75
+  tokenization: stem
+  use_stopwords: true
+dense:
+  model_name: intfloat/multilingual-e5-small
+  batch_size: 32
+  fp16: true
+hybrid:
+  fusion: rrf
+  rrf_k: 60
+rerank: bge_m3
+rerank_top_n: 30

@@ -2,7 +2,7 @@
 
 - **Дата запуска:** 2026-12-15
 - **Документов в манифесте:** 28
-- **Успешно обработано локально:** 21
+- **Успешно обработано локально:** 22
 - **Ошибок скачивания:** 0
 - **Документов с garbled_text_layer:** 0
 
@@ -22,7 +22,7 @@
 | `freedom_bank_anticorruption_ru` | failed_download | — | — | — | — | — | — | HTTP 404 |
 | `rk_anticorruption_concept_2022_2026` | cached | 38 | digital (38/38, 100%) | en | yes | 12 / 13 | 12 / 17 | — |
 | `kase_internal_audit_reg_ru` | cached | 9 | digital (9/9, 100%) | ru | no | 0 / 0 | 0 / 0 | — |
-| `aitu_academic_policy_en` | manual | 24 | digital (24/24, 100%) | en | yes | 3 / 3 | 1 / 24 | — |
+| `aitu_academic_policy_en` | cached | 24 | digital (24/24, 100%) | en | yes | 3 / 3 | 1 / 24 | — |
 | `iitu_academic_policy_en` | cached | 29 | digital (28/29, 97%) | en | yes | 3 / 3 | 3 / 4 | — |
 | `nu_grad_academic_policy_en` | failed_download | — | — | — | — | — | — | HTTP 404 |
 | `kaznmu_academic_integrity_en` | cached | 30 | digital (30/30, 100%) | en | yes | 6 / 6 | 30 / 35 | — |
@@ -30,14 +30,14 @@
 | `zhetysu_academic_integrity_en` | cached | 18 | digital (18/18, 100%) | en | yes | 6 / 9 | 7 / 32 | — |
 | `tau_academic_honesty_en` | cached | 6 | digital (6/6, 100%) | en | yes | 0 / 0 | 2 / 5 | — |
 | `nnc_anticorruption_ru` | failed_download | — | — | — | — | — | — | HTTP 404; возможно повреждён текстовый слой |
-| `rk_anticorruption_concept_2022_2026_ru` | failed_download | — | — | — | — | — | — | previous download failed |
+| `rk_anticorruption_concept_2022_2026_ru` | manual | 43 | digital (43/43, 100%) | ru | yes | 19 / 19 | 19 / 21 | — |
 | `antikor_national_report_2021_ru` | cached | — (400 абз.) | digital (docx) | ru | yes | docx: 5 / 6 | — | — |
 | `antikor_national_report_2024_ru` | cached | — (561 абз.) | digital (docx) | ru | yes | docx: 1 / 2 | — | — |
 | `antikor_concept_action_plan_report_2023_ru` | cached | — (191 абз.) | digital (docx) | ru | yes | docx: 3 / 4 | — | — |
-| `aitu_academic_policy_ru` | manual | 28 | digital (28/28, 100%) | ru | yes | 2 / 6 | 1 / 28 | — |
-| `aitu_hr_policy_ru` | manual | 15 | digital (14/15, 93%) | ru | no | 0 / 0 | 0 / 0 | — |
-| `aitu_bachelor_thesis_grading_ru` | manual | 10 | digital (10/10, 100%) | ru | yes | 6 / 6 | 5 / 5 | — |
-| `aitu_master_thesis_grading_ru` | manual | 10 | digital (10/10, 100%) | ru | yes | 6 / 7 | 4 / 5 | — |
+| `aitu_academic_policy_ru` | cached | 28 | digital (28/28, 100%) | ru | yes | 2 / 6 | 1 / 28 | — |
+| `aitu_hr_policy_ru` | cached | 15 | digital (14/15, 93%) | ru | no | 0 / 0 | 0 / 0 | — |
+| `aitu_bachelor_thesis_grading_ru` | cached | 10 | digital (10/10, 100%) | ru | yes | 6 / 6 | 5 / 5 | — |
+| `aitu_master_thesis_grading_ru` | cached | 10 | digital (10/10, 100%) | ru | yes | 6 / 7 | 4 / 5 | — |
 
 ## Детали по документам
 
@@ -139,7 +139,7 @@
 
 ### `aitu_academic_policy_en` — Academic Policy of Astana IT University LLP
 - **URL:** 
-- **Статус:** manual
+- **Статус:** cached
 - **Размер:** 503.2 KB | **SHA-256:** `a9897f4d7192c04c83dd28c1d159f4f0fe56e6768af454bb3eab2fa82c1bff27`
 - **Язык (эвристика):** `en` (cyr=0%, lat=100%, kk_spec=0 (0.0% of cyr))
 - **Качество текста:** `garbled_text_layer=no` (alpha=94.7%, weird=0.2%, pua=6, repl=0, ctrl=0, latin1_supp=3)
@@ -198,9 +198,13 @@
 - **Ошибка:** HTTP 404; возможно повреждён текстовый слой
 
 ### `rk_anticorruption_concept_2022_2026_ru` — Концепция антикоррупционной политики Республики Казахстан на 2022–2026 годы
-- **URL:** https://astana.kgd.gov.kz/sites/default/files/koncepciya_0.docx
-- **Статус:** failed_download
-- **Ошибка:** previous download failed
+- **URL:** https://adilet.zan.kz/rus/docs/U2200000802
+- **Статус:** manual
+- **Размер:** 219.3 KB | **SHA-256:** `a16ab66fb238e71bdc4d5e31dc461489c93e5906553362686e1f07e3a86e7fc0`
+- **Язык (эвристика):** `ru` (cyr=99%, lat=1%, kk_spec=3 (0.0% of cyr))
+- **Качество текста:** `garbled_text_layer=no` (alpha=95.4%, weird=0.0%, pua=0, repl=0, ctrl=0, latin1_supp=0)
+- **Таблицы:** `has_tables=yes` | PyMuPDF: 19 strict (19 raw) | pdfplumber: 19 strict (21 raw) | примеры страниц: [2, 28, 29, 30, 31, 32, 33, 34, 35, 36]
+- **Фрагмент извлечённого текста:** `Об утверждении Концепции антикоррупционной политики Республики Казахстан на 2022 - 2026 годы и внесении изменений в некоторые указы Президента Республики Казахстан Указ Президента Республики Казахстан от 2 февраля 2022 года № 802. Подлежит ...`
 
 ### `antikor_national_report_2021_ru` — Национальный доклад о противодействии коррупции за 2021 год
 - **URL:** https://www.gov.kz/uploads/2022/3/24/972d8ce1650ff0e58bb3f8298d6d16c6_original.316594.docx
@@ -231,7 +235,7 @@
 
 ### `aitu_academic_policy_ru` — Академическая политика ТОО «Astana IT University»
 - **URL:** 
-- **Статус:** manual
+- **Статус:** cached
 - **Размер:** 625.8 KB | **SHA-256:** `c4a1d87ffaf5472a71c10dfe91979e6e38fc886c5dd0ba360f9a58ff7fd9c9e9`
 - **Язык (эвристика):** `ru` (cyr=95%, lat=5%, kk_spec=2 (0.0% of cyr))
 - **Качество текста:** `garbled_text_layer=no` (alpha=94.8%, weird=0.0%, pua=6, repl=0, ctrl=0, latin1_supp=0)
@@ -240,7 +244,7 @@
 
 ### `aitu_hr_policy_ru` — Кадровая политика ТОО «Astana IT University»
 - **URL:** 
-- **Статус:** manual
+- **Статус:** cached
 - **Размер:** 814.3 KB | **SHA-256:** `dd3bfeceb4077b24993a5b3697fb7802de8f64dbc1e00bebb18ae36c4a9d29e8`
 - **Язык (эвристика):** `ru` (cyr=99%, lat=1%, kk_spec=0 (0.0% of cyr))
 - **Качество текста:** `garbled_text_layer=no` (alpha=95.5%, weird=0.0%, pua=0, repl=0, ctrl=0, latin1_supp=0)
@@ -249,7 +253,7 @@
 
 ### `aitu_bachelor_thesis_grading_ru` — Инструкция по критериям оценивания дипломных работ/проектов ТОО «Astana IT University»
 - **URL:** 
-- **Статус:** manual
+- **Статус:** cached
 - **Размер:** 227.8 KB | **SHA-256:** `2db8b9046e55b42db4fe75d46419e42c36c74a1a22e50ee691f8994637ce83c6`
 - **Язык (эвристика):** `ru` (cyr=98%, lat=2%, kk_spec=0 (0.0% of cyr))
 - **Качество текста:** `garbled_text_layer=no` (alpha=93.4%, weird=0.1%, pua=0, repl=0, ctrl=0, latin1_supp=8)
@@ -258,7 +262,7 @@
 
 ### `aitu_master_thesis_grading_ru` — Инструкция по критериям оценивания магистерских диссертаций в ТОО «Astana IT University»
 - **URL:** 
-- **Статус:** manual
+- **Статус:** cached
 - **Размер:** 259.4 KB | **SHA-256:** `79e42457b1ab7e490bb579e551f699225c417c7b2c76d197e59878762435fd57`
 - **Язык (эвристика):** `ru` (cyr=98%, lat=2%, kk_spec=0 (0.0% of cyr))
 - **Качество текста:** `garbled_text_layer=no` (alpha=95.1%, weird=0.0%, pua=0, repl=0, ctrl=0, latin1_supp=3)
