@@ -49,26 +49,38 @@ def evaluate_single_question(
         }
 
     evidences = question.get("evidence") or []
-    ev_doc_ids = {e.get("doc_id") for e in evidences if e.get("doc_id")}
-    # Include parallel partner doc_id for cross_lingual doc-level credit if specified
+    alt_evidences = question.get("alt_evidence") or []
+    strict_doc_ids = {e.get("doc_id") for e in evidences if e.get("doc_id")}
+    ev_doc_ids = set(strict_doc_ids) | {e.get("doc_id") for e in alt_evidences if e.get("doc_id")}
     pair_doc = question.get("pair_doc_id")
     if pair_doc:
         ev_doc_ids.add(pair_doc)
 
-    # For each retrieved rank, check which evidences it matches
-    rels_binary: List[int] = []
-    ev_first_rank: List[int | None] = [None] * len(evidences)
+    # Compute BOTH:
+    #  - primary (main): chunk matches primary evidence OR any alt_evidence
+    #  - strict: chunk matches ONLY primary evidence (ignores alt_evidence and pair_doc_id)
+    rels_main: List[int] = []
+    rels_strict: List[int] = []
+    ev_first_rank_strict: List[int | None] = [None] * len(evidences)
+    alt_first_rank: int | None = None
 
     for rank, hit in enumerate(retrieved_hits, start=1):
         ch = chunk_by_id.get(hit["chunk_id"])
-        matched_any = False
+        matched_primary = False
+        matched_alt = False
         if ch is not None:
             for e_idx, ev in enumerate(evidences):
                 if chunk_matches_evidence(ch, ev):
-                    matched_any = True
-                    if ev_first_rank[e_idx] is None:
-                        ev_first_rank[e_idx] = rank
-        rels_binary.append(1 if matched_any else 0)
+                    matched_primary = True
+                    if ev_first_rank_strict[e_idx] is None:
+                        ev_first_rank_strict[e_idx] = rank
+            for aev in alt_evidences:
+                if chunk_matches_evidence(ch, aev):
+                    matched_alt = True
+                    if alt_first_rank is None:
+                        alt_first_rank = rank
+        rels_strict.append(1 if matched_primary else 0)
+        rels_main.append(1 if (matched_primary or matched_alt) else 0)
 
     out: Dict[str, Any] = {
         "q_id": question.get("q_id"),
@@ -76,28 +88,41 @@ def evaluate_single_question(
         "language": question.get("language", ""),
         "question_type": question.get("question_type", ""),
         "doc_id": evidences[0].get("doc_id", "") if evidences else "",
+        "pair_doc_id": pair_doc,
         "top1_score": top1_score,
         "n_evidences": len(evidences),
+        "n_alt_evidences": len(alt_evidences),
     }
 
     for k in K_VALUES:
         if evidences:
-            found_ev = sum(1 for r in ev_first_rank if r is not None and r <= k)
-            out[f"recall@{k}"] = found_ev / len(evidences)
-            out[f"all_ev_recall@{k}"] = 1.0 if found_ev == len(evidences) else 0.0
+            found_strict = sum(1 for r in ev_first_rank_strict if r is not None and r <= k)
+            out[f"strict_recall@{k}"] = found_strict / len(evidences)
+            out[f"strict_all_ev_recall@{k}"] = 1.0 if found_strict == len(evidences) else 0.0
+
+            # Primary recall: if alt_evidence matched <= k, satisfies single-evidence or adds credit capped at len(evidences)
+            alt_hit = 1 if (alt_first_rank is not None and alt_first_rank <= k) else 0
+            found_main = min(len(evidences), max(found_strict, alt_hit if len(evidences) == 1 else found_strict + alt_hit))
+            out[f"recall@{k}"] = found_main / len(evidences)
+            out[f"all_ev_recall@{k}"] = 1.0 if found_main == len(evidences) else 0.0
         else:
+            out[f"strict_recall@{k}"] = 0.0
+            out[f"strict_all_ev_recall@{k}"] = 0.0
             out[f"recall@{k}"] = 0.0
             out[f"all_ev_recall@{k}"] = 0.0
 
         top_docs = {h["doc_id"] for h in retrieved_hits[:k]}
         out[f"doc_recall@{k}"] = 1.0 if (ev_doc_ids and bool(top_docs & ev_doc_ids)) else 0.0
+        out[f"strict_doc_recall@{k}"] = 1.0 if (strict_doc_ids and bool(top_docs & strict_doc_ids)) else 0.0
 
-    # MRR@10
-    first_rel = next((i + 1 for i, r in enumerate(rels_binary[:10]) if r == 1), None)
-    out["mrr@10"] = (1.0 / first_rel) if first_rel is not None else 0.0
+    first_rel_main = next((i + 1 for i, r in enumerate(rels_main[:10]) if r == 1), None)
+    first_rel_strict = next((i + 1 for i, r in enumerate(rels_strict[:10]) if r == 1), None)
+    out["mrr@10"] = (1.0 / first_rel_main) if first_rel_main is not None else 0.0
+    out["strict_mrr@10"] = (1.0 / first_rel_strict) if first_rel_strict is not None else 0.0
 
-    # nDCG@10 (binary relevance; ideal relevant count = max(1, len(evidences)))
-    out["ndcg@10"] = ndcg_at_k(rels_binary, total_relevant=max(1, len(evidences)), k=10)
+    total_rel = max(1, len(evidences))
+    out["ndcg@10"] = ndcg_at_k(rels_main, total_relevant=total_rel, k=10)
+    out["strict_ndcg@10"] = ndcg_at_k(rels_strict, total_relevant=total_rel, k=10)
     return out
 
 
@@ -182,6 +207,33 @@ def aggregate_metrics(
         + ["mrr@10", "ndcg@10"]
     )
     overall = {m: bootstrap_ci([r[m] for r in ans], n_boot=n_boot, seed=seed) for m in metric_names}
+    overall_strict = {
+        m: bootstrap_ci([r.get(f"strict_{m}", r[m]) for r in ans], n_boot=n_boot, seed=seed)
+        for m in metric_names
+    }
+
+    # Cross-lingual breakdown: "pair" (primary: accepts alt_evidence & pair_doc_id) vs "source_only" (strict)
+    cl_qs = [r for r in ans if r.get("question_type") == "cross_lingual"]
+    if cl_qs:
+        cross_lingual_modes = {
+            "n": len(cl_qs),
+            "pair": {
+                "recall@5": round(sum(x["recall@5"] for x in cl_qs) / len(cl_qs), 4),
+                "recall@10": round(sum(x["recall@10"] for x in cl_qs) / len(cl_qs), 4),
+                "doc_recall@5": round(sum(x["doc_recall@5"] for x in cl_qs) / len(cl_qs), 4),
+                "mrr@10": round(sum(x["mrr@10"] for x in cl_qs) / len(cl_qs), 4),
+                "ndcg@10": round(sum(x["ndcg@10"] for x in cl_qs) / len(cl_qs), 4),
+            },
+            "source_only": {
+                "recall@5": round(sum(x.get("strict_recall@5", x["recall@5"]) for x in cl_qs) / len(cl_qs), 4),
+                "recall@10": round(sum(x.get("strict_recall@10", x["recall@10"]) for x in cl_qs) / len(cl_qs), 4),
+                "doc_recall@5": round(sum(x.get("strict_doc_recall@5", x["doc_recall@5"]) for x in cl_qs) / len(cl_qs), 4),
+                "mrr@10": round(sum(x.get("strict_mrr@10", x["mrr@10"]) for x in cl_qs) / len(cl_qs), 4),
+                "ndcg@10": round(sum(x.get("strict_ndcg@10", x["ndcg@10"]) for x in cl_qs) / len(cl_qs), 4),
+            },
+        }
+    else:
+        cross_lingual_modes = {"n": 0}
 
     def _slice(key_fn) -> Dict[str, Dict[str, float]]:
         groups: Dict[str, List[Dict[str, Any]]] = {}
@@ -218,6 +270,8 @@ def aggregate_metrics(
         "n_answerable": len(ans),
         "n_unanswerable": len(unans),
         "overall": overall,
+        "overall_strict": overall_strict,
+        "cross_lingual_modes": cross_lingual_modes,
         "by_language": _slice(lambda r: r.get("language")),
         "by_question_type": _slice(lambda r: r.get("question_type")),
         "by_doc_id": _slice(lambda r: r.get("doc_id")),

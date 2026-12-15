@@ -3,12 +3,15 @@ description: "Магистерская диссертация: подтверж�
 seed: 42
 goldset_sha256: null  # Заполняется командой --freeze после ручной проверки eval/goldset_reviewed.jsonl
 
-# Параметры, подбираемые ИСКЛЮЧИТЕЛЬНО на split=dev (зафиксированные стартовые значения):
-dev_tuned_params:
-  note: "Подбор гиперпараметров выполняется только на split=dev; на split=test оцениваются зафиксированные значения."
-  hybrid_weighted_alpha_dense: 0.70   # dev
-  rrf_k: 60                           # dev
-  rerank_top_n: 30                    # dev
+# Значения по умолчанию (не подбирались; подбор после ревью на split=dev через scripts/tune_on_dev.py):
+default_params_untuned:
+  note: "не подбирались; подбор после ревью"
+  hybrid_weighted_alpha_dense: 0.70
+  rrf_k: 60
+  rerank_top_n: 30
+
+# Заполняется автоматически скриптом scripts/tune_on_dev.py после ревью:
+dev_tuned_params: null
 
 # Центральная конфигурация (один фактор меняется за раз относительно центра):
 center:

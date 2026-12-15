@@ -202,18 +202,20 @@ def main() -> int:
         lines.append("")
         lines.append(f"![{comp['id']}](fig_{comp['id']}.png)")
         lines.append("")
-        lines.append("| Вариант | Ingest | Retrieval | Cov | R@5 (95% CI) | R@10 (95% CI) | MRR@10 | nDCG@10 | Latency (ms) | VRAM (MB) |")
+        lines.append("| Вариант | Ingest | Retrieval | Cov | R@5 (осн / строг) | R@10 (осн) | MRR@10 (осн / строг) | nDCG@10 | Latency (ms) | VRAM (MB) |")
         lines.append("|---|---|---|---:|---:|---:|---:|---:|---:|---:|")
         for r in comp["runs"]:
             m = unique_metrics[r["exp_id"]]
             ov = m["metrics"]["overall"]
+            st = m["metrics"].get("overall_strict") or ov
             lat = _total_latency_ms(m)
             lines.append(
                 f"| `{r['label']}` | `{r['ingest_run']}` | `{m['retrieval_config']}` | "
                 f"{m['evidence_coverage']['coverage']:.3f} | "
-                f"{ov['recall@5']['mean']:.3f} [{ov['recall@5']['ci_low']:.3f}, {ov['recall@5']['ci_high']:.3f}] | "
-                f"{ov['recall@10']['mean']:.3f} [{ov['recall@10']['ci_low']:.3f}, {ov['recall@10']['ci_high']:.3f}] | "
-                f"{ov['mrr@10']['mean']:.3f} | {ov['ndcg@10']['mean']:.3f} | {lat:.1f} | {m['peak_vram_mb']:.1f} |"
+                f"{ov['recall@5']['mean']:.3f} / {st['recall@5']['mean']:.3f} | "
+                f"{ov['recall@10']['mean']:.3f} | "
+                f"{ov['mrr@10']['mean']:.3f} / {st['mrr@10']['mean']:.3f} | "
+                f"{ov['ndcg@10']['mean']:.3f} | {lat:.1f} | {m['peak_vram_mb']:.1f} |"
             )
 
         # Paired bootstrap comparisons vs first run in comparison
@@ -275,6 +277,18 @@ def main() -> int:
             f"| `{qt}` | {vals['n']} | {vals['recall@5']:.3f} | {vals['recall@10']:.3f} | "
             f"{vals['mrr@10']:.3f} | {vals['ndcg@10']:.3f} |"
         )
+
+    clm = best_m["metrics"].get("cross_lingual_modes") or {}
+    if clm.get("n", 0) > 0:
+        lines.extend([
+            "",
+            f"### Кросс-язычный разрез (n={clm['n']}): `pair` (с парой / `alt_evidence`) vs `source_only` (строгий)",
+            "",
+            "| Режим | R@5 | R@10 | Doc R@5 | MRR@10 | nDCG@10 |",
+            "|---|---:|---:|---:|---:|---:|",
+            f"| `pair` | {clm['pair']['recall@5']:.3f} | {clm['pair']['recall@10']:.3f} | {clm['pair']['doc_recall@5']:.3f} | {clm['pair']['mrr@10']:.3f} | {clm['pair']['ndcg@10']:.3f} |",
+            f"| `source_only` | {clm['source_only']['recall@5']:.3f} | {clm['source_only']['recall@10']:.3f} | {clm['source_only']['doc_recall@5']:.3f} | {clm['source_only']['mrr@10']:.3f} | {clm['source_only']['ndcg@10']:.3f} |",
+        ])
 
     rep_path = out_dir / "report.md"
     rep_path.write_text("\n".join(lines) + "\n", encoding="utf-8")

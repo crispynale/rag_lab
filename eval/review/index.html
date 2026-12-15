@@ -2,17 +2,18 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<title>rag_lab — Ревью золотого набора (v1.1)</title>
+<title>rag_lab — Ревью золотого набора (v1.1 + Screening)</title>
 <style>
   :root{--bg:#0f172a;--panel:#1e293b;--border:#334155;--text:#e2e8f0;--muted:#94a3b8;--accent:#38bdf8;--ok:#22c55e;--warn:#f59e0b;--err:#ef4444;}
   *{box-sizing:border-box}
   body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);font-size:14px}
   header{background:#0b1220;border-bottom:1px solid var(--border);padding:10px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
-  .stats{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px}
+  .stats{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px}
   .pill{padding:3px 8px;border-radius:999px;background:var(--panel);border:1px solid var(--border)}
   .pill.ok{border-color:var(--ok);color:#86efac}
   .pill.warn{border-color:var(--warn);color:#fde68a}
   .pill.err{border-color:var(--err);color:#fca5a5}
+  .pill.info{border-color:var(--accent);color:#7dd3fc}
   .breakdown{background:#111c30;border-bottom:1px solid var(--border);padding:6px 16px;font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:14px}
   .toolbar{padding:8px 16px;border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#131f35}
   select,input,textarea,button{background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-family:inherit;font-size:13px}
@@ -22,16 +23,21 @@
   button.ok{background:#15803d;border-color:#15803d;color:#fff}
   button.err{background:#b91c1c;border-color:#b91c1c;color:#fff}
   button.warn{background:#b45309;border-color:#b45309;color:#fff}
-  main{display:grid;grid-template-columns:1fr 1.15fr;gap:14px;padding:14px 16px;min-height:calc(100vh - 150px)}
+  button.sm{padding:4px 8px;font-size:12px}
+  main{display:grid;grid-template-columns:1.05fr 1.1fr;gap:14px;padding:14px 16px;min-height:calc(100vh - 150px)}
   .card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:10px}
   .meta-row{display:flex;flex-wrap:wrap;gap:6px;font-size:12px}
   .badge{padding:2px 7px;border-radius:4px;background:#0f172a;border:1px solid var(--border);color:#cbd5e1}
   .q-box{font-size:16px;font-weight:600;line-height:1.45;background:#0f172a;padding:10px 12px;border-radius:8px;border:1px solid var(--border)}
   .a-box{background:#0f172a;padding:10px 12px;border-radius:8px;border:1px solid var(--border);line-height:1.45}
-  .ctx{background:#0f172a;padding:12px;border-radius:8px;border:1px solid var(--border);white-space:pre-wrap;line-height:1.55;max-height:56vh;overflow:auto;font-size:13px}
+  .hints-box{background:#172033;border:1px solid #475569;border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+  .hint-card{background:#0f172a;border:1px solid #334155;border-radius:6px;padding:8px 10px;font-size:12px;display:flex;flex-direction:column;gap:5px}
+  .hint-card.pair{border-color:#38bdf8}
+  .alt-confirmed{background:#052e16;border:1px solid #22c55e;border-radius:6px;padding:6px 10px;font-size:12px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .ctx{background:#0f172a;padding:12px;border-radius:8px;border:1px solid var(--border);white-space:pre-wrap;line-height:1.55;max-height:54vh;overflow:auto;font-size:13px}
   .ctx-neigh{color:var(--muted);font-size:12px}
   mark{background:#fde047;color:#0f172a;padding:1px 3px;border-radius:3px}
-  .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+  .actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
   .hotkeys{font-size:11px;color:var(--muted)}
   .edit-panel,.reject-panel,.search-panel{background:#0f172a;border:1px solid var(--border);border-radius:8px;padding:10px;display:none;flex-direction:column;gap:8px}
   .edit-panel.open,.reject-panel.open,.search-panel.open{display:flex}
@@ -39,7 +45,7 @@
   .err-banner.open{display:block}
   .search-hit{border:1px solid var(--border);border-radius:6px;padding:8px;background:#1e293b;font-size:12px}
   .search-hit .sh-hdr{color:var(--accent);font-weight:600;margin-bottom:4px}
-  textarea{width:100%;min-height:60px;resize:vertical}
+  textarea{width:100%;min-height:56px;resize:vertical}
   .reason-btn{text-align:left;padding:6px 10px}
 </style>
 </head>
@@ -47,7 +53,7 @@
 <header>
   <div>
     <b>rag_lab Goldset Review</b>
-    <span class="hotkeys"> | Горячие клавиши: <b>A</b> принять · <b>R</b> отклонить (<b>1–7</b> причина) · <b>E</b> править · <b>N / →</b> след · <b>P / ←</b> пред · <b>F</b> поиск в корпусе</span>
+    <span class="hotkeys"> | <b>A</b> принять · <b>R</b> отклонить (<b>1–7</b>) · <b>E</b> править · <b>N/→</b> след · <b>P/←</b> пред · <b>F</b> поиск</span>
   </div>
   <div class="stats" id="top-stats"></div>
 </header>
@@ -63,6 +69,9 @@
     <option value="edited">edited</option>
     <option value="rejected">rejected</option>
   </select>
+  <label style="display:flex;align-items:center;gap:4px;font-size:12px;cursor:pointer">
+    <input type="checkbox" id="f-flagged"> Только с флагами
+  </label>
   <button id="btn-prev">← Пред (P)</button>
   <span id="nav-counter">0 / 0</span>
   <button id="btn-next">След (N) →</button>
@@ -71,9 +80,14 @@
 <main>
   <section class="card">
     <div class="meta-row" id="item-meta"></div>
+    <div class="hints-box" id="hints-box"></div>
     <div><small style="color:var(--muted)">Вопрос:</small><div class="q-box" id="item-q"></div></div>
     <div><small style="color:var(--muted)">Краткий ответ:</small><div class="a-box" id="item-a"></div></div>
-    <div><small style="color:var(--muted)">Цитата(ы):</small><div class="a-box" id="item-ev"></div></div>
+    <div><small style="color:var(--muted)">Основная цитата(ы):</small><div class="a-box" id="item-ev"></div></div>
+    <div id="alt-ev-wrap" style="display:none">
+      <small style="color:#86efac">Подтверждённые альтернативные доказательства (alt_evidence):</small>
+      <div id="alt-ev-list" style="display:flex;flex-direction:column;gap:5px;margin-top:4px"></div>
+    </div>
 
     <div class="actions">
       <button class="ok" id="btn-accept">Принять (A)</button>
@@ -95,7 +109,7 @@
       <div class="err-banner" id="edit-err"></div>
       <label>Вопрос:<textarea id="ed-q"></textarea></label>
       <label>Краткий ответ:<textarea id="ed-a"></textarea></label>
-      <label>Цитата #1 (должна быть дословной подстрокой отрывка):<textarea id="ed-ev1"></textarea></label>
+      <label>Цитата #1 (дословная подстрока):<textarea id="ed-ev1"></textarea></label>
       <label id="ed-ev2-wrap" style="display:none">Цитата #2:<textarea id="ed-ev2"></textarea></label>
       <label>Комментарий рецензента:<input id="ed-note" placeholder="reviewer_note"></label>
       <div class="actions">
@@ -134,10 +148,12 @@ let ALL_ITEMS = [];
 let FILTERED = [];
 let REASONS = [];
 let CUR = 0;
+let PENDING_CONVERT = null; // when converting unanswerable -> answerable
 
 const $ = id => document.getElementById(id);
 const normWs = s => (s || "").trim().toLowerCase().replace(/\s+/g, " ");
 const esc = s => (s || "").replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const hasAnyFlag = it => Boolean(it.possible_alt_evidence || it.answer_found_elsewhere || it.quote_support_weak);
 
 function highlight(text, quote) {
   const safe = esc(text || "");
@@ -148,11 +164,15 @@ function highlight(text, quote) {
 
 function updateStats() {
   const counts = {accepted:0, edited:0, rejected:0, pending:0};
+  const flags = {alt:0, unans:0, weak:0};
   const byLang = {};
   const byType = {};
   for (const it of ALL_ITEMS) {
     const st = it.review_status || "pending";
     counts[st] = (counts[st] || 0) + 1;
+    if (it.possible_alt_evidence) flags.alt++;
+    if (it.answer_found_elsewhere) flags.unans++;
+    if (it.quote_support_weak) flags.weak++;
     const l = it.language || "?";
     byLang[l] = byLang[l] || {acc:0, tot:0};
     byLang[l].tot++;
@@ -171,6 +191,9 @@ function updateStats() {
     <span class="pill">Осталось: ${counts.pending}</span>
     <span class="pill ${goodTotal >= 120 ? 'ok' : 'warn'}">Цель ≥120: ${goodTotal}/120</span>
     <span class="pill ${goodEn >= 35 ? 'ok' : 'warn'}">EN ≥35: ${goodEn}/35</span>
+    <span class="pill info">Альт: ${flags.alt}</span>
+    <span class="pill warn">Слабая цитата: ${flags.weak}</span>
+    <span class="pill err">Unans найден: ${flags.unans}</span>
   `;
   const langStr = Object.entries(byLang).map(([k,v]) => `${k}: ${v.acc}/${v.tot}`).join(" · ");
   const typeStr = Object.entries(byType).sort().map(([k,v]) => `${k}: ${v.acc}/${v.tot}`).join(" · ");
@@ -179,12 +202,21 @@ function updateStats() {
 
 function applyFilters(keepQid) {
   const fd = $("f-doc").value, ft = $("f-type").value, fl = $("f-lang").value, fs = $("f-status").value;
+  const onlyFlagged = $("f-flagged").checked;
   FILTERED = ALL_ITEMS.filter(it =>
     (!fd || it._doc_id === fd) &&
     (!ft || it.question_type === ft) &&
     (!fl || it.language === fl) &&
-    (!fs || (it.review_status || "pending") === fs)
+    (!fs || (it.review_status || "pending") === fs) &&
+    (!onlyFlagged || hasAnyFlag(it))
   );
+  // Default sort: flagged questions FIRST, then original q_id order
+  FILTERED.sort((a, b) => {
+    const fa = hasAnyFlag(a) ? 0 : 1;
+    const fb = hasAnyFlag(b) ? 0 : 1;
+    if (fa !== fb) return fa - fb;
+    return (a.q_id || "").localeCompare(b.q_id || "");
+  });
   if (keepQid) {
     const idx = FILTERED.findIndex(x => x.q_id === keepQid);
     CUR = idx >= 0 ? idx : Math.min(CUR, Math.max(0, FILTERED.length - 1));
@@ -203,14 +235,74 @@ function renderPassage(p, quote, bodyEl, locEl) {
   bodyEl.innerHTML = before + main + after;
 }
 
+function renderHints(it) {
+  const box = $("hints-box");
+  const sources = (it.screening && it.screening.other_valid_sources) || [];
+  const badges = [];
+  if (it.possible_alt_evidence) badges.push(`<span class="pill info">Есть другие источники ответа (${sources.length})</span>`);
+  if (it.quote_support_weak) badges.push(`<span class="pill warn">Цитата может не подтверждать ответ</span>`);
+  if (it.answer_found_elsewhere) badges.push(`<span class="pill err">Ответ найден в корпусе (unanswerable)</span>`);
+
+  let html = `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><b style="font-size:12px;color:var(--muted)">Автоматические подсказки (не решение):</b>${badges.length ? badges.join("") : '<span class="pill ok">Флагов нет</span>'}</div>`;
+
+  if (it.quote_support_weak && it.support_check) {
+    const nc = (it.support_check.non_contributing_quotes || []).length ? ` (не вносят вклад цитаты: ${it.support_check.non_contributing_quotes.join(", ")})` : "";
+    html += `<div class="hint-card"><b>Проверка цитаты (${esc(it.support_check.supported)}):</b> ${esc(it.support_check.reason || "")}${esc(nc)}</div>`;
+  }
+
+  if (it.possible_alt_evidence && sources.length) {
+    html += sources.map((s, idx) => {
+      const loc = s.page != null ? `стр. ${s.page}` : `sec ${s.section_index}`;
+      const docUrl = `/document?doc_id=${encodeURIComponent(s.doc_id)}&quote=${encodeURIComponent(s.quote || "")}`;
+      return `<div class="hint-card ${s.is_pair_doc ? 'pair' : ''}">
+        <div><b>${esc(s.doc_title || s.doc_id)}</b> (${esc(s.doc_id)}, ${esc(loc)}) · <code>${esc(s.answers)}</code>${s.is_pair_doc ? ' · <b>пара (parallel_group)</b>' : ''}</div>
+        <div>«${esc(s.quote)}»</div>
+        <div class="actions">
+          <a href="${docUrl}" target="_blank" style="color:var(--accent);font-size:12px;align-self:center;margin-right:6px">Открыть документ ↗</a>
+          <button class="ok sm" onclick="acceptAltEvidence(${idx})">Принять как альтернативное доказательство</button>
+          <button class="warn sm" onclick="openEdit()">Это другой вопрос, уточнить</button>
+          <button class="err sm" onclick="openReject()">Отклонить вопрос</button>
+        </div>
+      </div>`;
+    }).join("");
+  }
+
+  if (it.answer_found_elsewhere && sources.length) {
+    html += sources.map((s, idx) => {
+      const loc = s.page != null ? `стр. ${s.page}` : `sec ${s.section_index}`;
+      const docUrl = `/document?doc_id=${encodeURIComponent(s.doc_id)}&quote=${encodeURIComponent(s.quote || "")}`;
+      return `<div class="hint-card">
+        <div><b>Найден возможный ответ в: ${esc(s.doc_title || s.doc_id)}</b> (${esc(s.doc_id)}, ${esc(loc)}) · <code>${esc(s.answers)}</code></div>
+        <div>«${esc(s.quote)}»</div>
+        <div class="actions">
+          <a href="${docUrl}" target="_blank" style="color:var(--accent);font-size:12px;align-self:center;margin-right:6px">Открыть документ ↗</a>
+          <button class="primary sm" onclick="makeAnswerableFromHint(${idx})">Сделать отвечаемым</button>
+          <button class="err sm" onclick="openReject()">Отклонить вопрос</button>
+        </div>
+      </div>`;
+    }).join("");
+  }
+  box.innerHTML = html;
+}
+
+function renderAltEvidence(it) {
+  const alts = it.alt_evidence || [];
+  if (!alts.length) { $("alt-ev-wrap").style.display = "none"; return; }
+  $("alt-ev-wrap").style.display = "block";
+  $("alt-ev-list").innerHTML = alts.map((a, idx) =>
+    `<div class="alt-confirmed"><span><b>[${esc(a.doc_id)}]</b> «${esc(a.quote)}»</span><button class="sm err" onclick="removeAltEvidence(${idx})">×</button></div>`
+  ).join("");
+}
+
 function renderCurrent() {
+  PENDING_CONVERT = null;
   $("reject-panel").classList.remove("open");
   $("edit-panel").classList.remove("open");
   $("edit-err").classList.remove("open");
   $("nav-counter").textContent = FILTERED.length ? `${CUR + 1} / ${FILTERED.length}` : "0 / 0";
   if (!FILTERED.length) {
     $("item-q").textContent = "Нет записей по выбранным фильтрам.";
-    $("item-a").textContent = ""; $("item-ev").textContent = ""; $("ctx-body").textContent = "";
+    $("item-a").textContent = ""; $("item-ev").textContent = ""; $("ctx-body").textContent = ""; $("hints-box").innerHTML = "";
     return;
   }
   const it = FILTERED[CUR];
@@ -223,12 +315,14 @@ function renderCurrent() {
     <span class="badge">${esc(it._doc_id)}</span>
     ${it.overlap_high ? '<span class="badge" style="border-color:#ef4444;color:#fca5a5">overlap_high</span>' : ''}
   `;
+  renderHints(it);
   $("item-q").textContent = it.question || "";
   $("item-a").textContent = it.answerable ? (it.short_answer || "(пусто)") : "(unanswerable — ответа нет в тексте)";
   const evs = it.evidence || [];
   $("item-ev").innerHTML = evs.length
     ? evs.map((e, i) => `<div><b>#${i+1}</b> [${esc(e.doc_id)}] «${esc(e.quote)}»</div>`).join("")
     : "<i>нет цитат</i>";
+  renderAltEvidence(it);
 
   $("ctx-title").textContent = `${it._doc_title || it._doc_id} (${it._source_org || ""})`;
   renderPassage(it._context_1, evs[0] ? evs[0].quote : "", $("ctx-body"), $("ctx-loc"));
@@ -241,7 +335,7 @@ function renderCurrent() {
   $("search-q").value = it.question || "";
 }
 
-async function submitReview(payload) {
+async function submitReview(payload, advance = true) {
   const res = await fetch("/api/review", {
     method: "POST",
     headers: {"Content-Type": "application/json"},
@@ -256,15 +350,49 @@ async function submitReview(payload) {
   const idx = ALL_ITEMS.findIndex(x => x.q_id === payload.q_id);
   if (idx >= 0) ALL_ITEMS[idx] = {...ALL_ITEMS[idx], ...data.item};
   updateStats();
-  const nextId = FILTERED[Math.min(CUR + 1, FILTERED.length - 1)]?.q_id;
-  applyFilters(nextId);
+  const targetId = advance ? (FILTERED[Math.min(CUR + 1, FILTERED.length - 1)]?.q_id) : payload.q_id;
+  applyFilters(targetId);
   return true;
 }
+
+window.acceptAltEvidence = async function(srcIdx) {
+  const it = FILTERED[CUR];
+  const src = (it.screening && it.screening.other_valid_sources || [])[srcIdx];
+  if (!src) return;
+  const alts = JSON.parse(JSON.stringify(it.alt_evidence || []));
+  const entry = {doc_id: src.doc_id, quote: src.quote};
+  if (src.page != null) entry.page = src.page;
+  else { entry.section_index = src.section_index; entry.paragraph_range = src.paragraph_range; }
+  const exists = alts.some(a => a.doc_id === entry.doc_id && normWs(a.quote) === normWs(entry.quote));
+  if (!exists) alts.push(entry);
+  await submitReview({q_id: it.q_id, alt_evidence: alts}, false);
+};
+
+window.removeAltEvidence = async function(altIdx) {
+  const it = FILTERED[CUR];
+  const alts = JSON.parse(JSON.stringify(it.alt_evidence || []));
+  alts.splice(altIdx, 1);
+  await submitReview({q_id: it.q_id, alt_evidence: alts}, false);
+};
+
+window.makeAnswerableFromHint = function(srcIdx) {
+  const it = FILTERED[CUR];
+  const src = (it.screening && it.screening.other_valid_sources || [])[srcIdx];
+  if (!src) return;
+  const evObj = {doc_id: src.doc_id, quote: src.quote};
+  if (src.page != null) evObj.page = src.page;
+  else { evObj.section_index = src.section_index; evObj.paragraph_range = src.paragraph_range; }
+  PENDING_CONVERT = {answerable: true, question_type: "factoid", evidence: [evObj]};
+  openEdit();
+  $("ed-ev1").value = src.quote || "";
+  $("ed-a").value = "";
+  $("ed-note").value = `converted_from_unanswerable (${src.doc_id})`;
+};
 
 function acceptCurrent() {
   if (!FILTERED.length) return;
   const it = FILTERED[CUR];
-  submitReview({q_id: it.q_id, review_status: "accepted", reviewer_note: ""});
+  submitReview({q_id: it.q_id, review_status: "accepted", alt_evidence: it.alt_evidence || [], reviewer_note: it.reviewer_note || ""});
 }
 
 function openReject() {
@@ -303,14 +431,22 @@ function openEdit() {
 
 async function saveEdit() {
   const it = FILTERED[CUR];
-  const evs = JSON.parse(JSON.stringify(it.evidence || []));
-  if (it.answerable) {
+  const isAnswerable = PENDING_CONVERT ? true : Boolean(it.answerable);
+  const evs = PENDING_CONVERT ? JSON.parse(JSON.stringify(PENDING_CONVERT.evidence)) : JSON.parse(JSON.stringify(it.evidence || []));
+  if (isAnswerable) {
     const q1 = $("ed-ev1").value.trim();
-    const p1Text = normWs(it._context_1 ? it._context_1.text : "");
-    if (!q1 || (p1Text && !p1Text.includes(normWs(q1)))) {
-      $("edit-err").textContent = "Цитата #1 не является дословной подстрокой исходного отрывка (после нормализации пробелов и регистра). Сохранение заблокировано.";
+    if (!q1) {
+      $("edit-err").textContent = "Цитата #1 не может быть пустой.";
       $("edit-err").classList.add("open");
       return;
+    }
+    if (!PENDING_CONVERT) {
+      const p1Text = normWs(it._context_1 ? it._context_1.text : "");
+      if (p1Text && !p1Text.includes(normWs(q1))) {
+        $("edit-err").textContent = "Цитата #1 не является дословной подстрокой исходного отрывка (после нормализации пробелов и регистра). Сохранение заблокировано.";
+        $("edit-err").classList.add("open");
+        return;
+      }
     }
     if (evs[0]) evs[0].quote = q1;
     if ($("ed-ev2-wrap").style.display !== "none") {
@@ -324,14 +460,18 @@ async function saveEdit() {
       if (evs[1]) evs[1].quote = q2;
     }
   }
-  await submitReview({
+  const payload = {
     q_id: it.q_id,
     question: $("ed-q").value.trim(),
     short_answer: $("ed-a").value.trim(),
+    answerable: isAnswerable,
     evidence: evs,
+    alt_evidence: it.alt_evidence || [],
     review_status: "edited",
     reviewer_note: $("ed-note").value.trim()
-  });
+  };
+  if (PENDING_CONVERT) payload.question_type = PENDING_CONVERT.question_type;
+  await submitReview(payload);
 }
 
 async function runSearch() {
@@ -365,7 +505,7 @@ $("btn-accept").onclick = acceptCurrent;
 $("btn-reject").onclick = openReject;
 $("btn-cancel-reject").onclick = () => $("reject-panel").classList.remove("open");
 $("btn-edit").onclick = openEdit;
-$("btn-cancel-edit").onclick = () => $("edit-panel").classList.remove("open");
+$("btn-cancel-edit").onclick = () => { PENDING_CONVERT = null; $("edit-panel").classList.remove("open"); };
 $("btn-save-edit").onclick = saveEdit;
 $("btn-search").onclick = runSearch;
 $("btn-run-search").onclick = runSearch;
@@ -373,7 +513,7 @@ $("btn-full-doc").onclick = openFullDocument;
 $("btn-export").onclick = exportReviewed;
 $("btn-prev").onclick = () => { if (CUR > 0) { CUR--; renderCurrent(); } };
 $("btn-next").onclick = () => { if (CUR + 1 < FILTERED.length) { CUR++; renderCurrent(); } };
-["f-doc","f-type","f-lang","f-status"].forEach(id => $(id).onchange = () => applyFilters());
+["f-doc","f-type","f-lang","f-status","f-flagged"].forEach(id => $(id).onchange = () => applyFilters());
 
 document.addEventListener("keydown", e => {
   const tag = (e.target.tagName || "").toLowerCase();

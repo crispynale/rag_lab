@@ -24,7 +24,25 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
 from rag_lab.eval.metrics import aggregate_metrics, evaluate_single_question
+from rag_lab.ingest.chunkers import TokenCounter
 from rag_lab.secrets import get_openai_key_with_source
+
+
+def _local_chunk_token_stats(ingest_run_id: str = "c22_pymupdf_text_recursive_400_60_t0") -> Dict[str, Any]:
+    p = ROOT / "data" / "chunks" / ingest_run_id / "chunks.jsonl"
+    if not p.exists():
+        return {}
+    lens = [json.loads(ln)["n_tokens"] for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    if not lens:
+        return {}
+    lens.sort()
+    return {
+        "reference_ingest_run": ingest_run_id,
+        "n_chunks": len(lens),
+        "mean_tokens_e5": round(sum(lens) / len(lens), 1),
+        "median_tokens_e5": lens[len(lens) // 2],
+        "max_tokens_e5": max(lens),
+    }
 
 
 def _load_active_docs(manifest_path: Path, raw_dir: Path) -> List[Tuple[str, Path]]:
@@ -246,7 +264,7 @@ def run_openai_file_search(
                             "output_tokens": out_t,
                             "n_results": len(raw_results),
                             "results": [
-                                {"rank": h["rank"], "doc_id": h["doc_id"], "filename": h["filename"], "score": h["score"], "text": chunk_by_id[h["chunk_id"]]["text"][:400]}
+                                {"rank": h["rank"], "doc_id": h["doc_id"], "filename": h["filename"], "score": h["score"], "text": chunk_by_id[h["chunk_id"]]["text"][:400], "full_text": chunk_by_id[h["chunk_id"]]["text"]}
                                 for h in hits
                             ],
                         },
@@ -277,6 +295,49 @@ def run_openai_file_search(
     agg = aggregate_metrics(per_q, n_boot=1000, seed=seed)
     avg_lat = round(sum(latencies_ms) / max(1, len(latencies_ms)), 2)
 
+    # Measure returned file_search snippet token lengths using e5 tokenizer and compare with local chunks
+    counter = TokenCounter()
+    fs_tok_lens: List[int] = []
+    if trace_path.exists():
+        for ln in trace_path.read_text(encoding="utf-8").splitlines():
+            if not ln.strip():
+                continue
+            tr = json.loads(ln)
+            for rr in tr.get("results") or []:
+                txt = rr.get("full_text") or rr.get("text") or ""
+                if txt:
+                    fs_tok_lens.append(counter.count(txt))
+    fs_tok_lens.sort()
+    fs_chunk_stats = (
+        {
+            "n_returned_snippets": len(fs_tok_lens),
+            "mean_tokens_e5": round(sum(fs_tok_lens) / len(fs_tok_lens), 1),
+            "median_tokens_e5": fs_tok_lens[len(fs_tok_lens) // 2],
+            "min_tokens_e5": min(fs_tok_lens),
+            "max_tokens_e5": max(fs_tok_lens),
+        }
+        if fs_tok_lens
+        else {"n_returned_snippets": 0}
+    )
+
+    ov = agg["overall"]
+    document_level = {
+        "doc_recall@1": ov["doc_recall@1"],
+        "doc_recall@3": ov["doc_recall@3"],
+        "doc_recall@5": ov["doc_recall@5"],
+        "doc_recall@10": ov["doc_recall@10"],
+        "doc_recall@20": ov["doc_recall@20"],
+    }
+    chunk_level = {
+        "recall@1": ov["recall@1"],
+        "recall@3": ov["recall@3"],
+        "recall@5": ov["recall@5"],
+        "recall@10": ov["recall@10"],
+        "recall@20": ov["recall@20"],
+        "mrr@10": ov["mrr@10"],
+        "ndcg@10": ov["ndcg@10"],
+    }
+
     payload = {
         "exp_id": exp_id,
         "baseline": "openai_file_search",
@@ -294,6 +355,10 @@ def run_openai_file_search(
         "stopped_by_budget": stopped_by_budget,
         "cleanup": cleanup_info,
         "created_at": datetime.now(timezone.utc).isoformat(),
+        "document_level": document_level,
+        "chunk_level": chunk_level,
+        "snippet_token_stats_e5": fs_chunk_stats,
+        "local_chunk_comparison_e5": _local_chunk_token_stats(),
         "metrics": agg,
     }
     (out_dir / "metrics.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

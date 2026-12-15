@@ -86,11 +86,26 @@ class ReviewState:
             if rec.get("q_id"):
                 self.reviewed[rec["q_id"]] = rec
 
+    def _quote_exists_in_doc(self, doc_id: str, quote: str) -> bool:
+        qn = _norm_ws_lower(quote)
+        if not qn:
+            return False
+        for u in self.search_units:
+            if u.get("doc_id") == doc_id and qn in _norm_ws_lower(u.get("text", "")):
+                return True
+        return False
+
     def merged_items(self) -> List[Dict[str, Any]]:
         items = []
         for d in self.drafts:
             qid = d["q_id"]
-            item = dict(self.reviewed.get(qid, d))
+            # Always keep latest screening/support_check metadata from draft while overlaying human review
+            rev = self.reviewed.get(qid, {})
+            item = {**d, **rev}
+            for k in ("screening", "support_check", "possible_alt_evidence", "answer_found_elsewhere", "quote_support_weak"):
+                if k in d:
+                    item[k] = d[k]
+            item.setdefault("alt_evidence", [])
             p1 = self.passages.get(d.get("source_passage_id", ""))
             p2 = self.passages.get(d.get("source_passage_id_2", "")) if d.get("source_passage_id_2") else None
             doc_id = (
@@ -104,6 +119,17 @@ class ReviewState:
             item["_source_org"] = meta.get("source_org", "")
             item["_context_1"] = p1
             item["_context_2"] = p2
+            # Enrich screening sources with doc titles for UI display
+            if isinstance(item.get("screening"), dict):
+                scr = dict(item["screening"])
+                enriched = []
+                for src in scr.get("other_valid_sources") or []:
+                    s2 = dict(src)
+                    sm = self.doc_meta.get(src.get("doc_id", ""), {})
+                    s2["doc_title"] = sm.get("title", src.get("doc_id", ""))
+                    enriched.append(s2)
+                scr["other_valid_sources"] = enriched
+                item["screening"] = scr
             items.append(item)
         return items
 
@@ -118,10 +144,15 @@ class ReviewState:
             return "Для answerable-вопроса нужна хотя бы одна цитата (evidence_quote)."
         p1 = self.passages.get(base.get("source_passage_id", ""))
         p2 = self.passages.get(base.get("source_passage_id_2", "")) if base.get("source_passage_id_2") else None
+        converted_from_unans = (not base.get("answerable", True)) and bool(answerable)
         for idx, e in enumerate(ev):
             q = (e.get("quote") or "").strip()
             if not q:
                 return f"Цитата #{idx + 1} не может быть пустой."
+            if converted_from_unans:
+                if not self._quote_exists_in_doc(str(e.get("doc_id", "")), q):
+                    return f"Цитата #{idx + 1} не найдена в очищенном тексте документа {e.get('doc_id')}."
+                continue
             target_p = p1 if idx == 0 else (p2 or p1)
             if target_p:
                 haystack = _norm_ws_lower(target_p.get("text", ""))
@@ -152,11 +183,20 @@ class ReviewState:
         return updated
 
     def export_reviewed(self) -> Dict[str, Any]:
+        # Strip automatic screening fields on export; preserve ONLY human-confirmed alt_evidence
+        strip_keys = {
+            "screening",
+            "support_check",
+            "possible_alt_evidence",
+            "answer_found_elsewhere",
+            "quote_support_weak",
+        }
         accepted_items: List[Dict[str, Any]] = []
         for d in self.drafts:
             rec = self.reviewed.get(d["q_id"])
             if rec and rec.get("review_status") in ("accepted", "edited"):
-                clean = {k: v for k, v in rec.items() if not k.startswith("_")}
+                clean = {k: v for k, v in rec.items() if not k.startswith("_") and k not in strip_keys}
+                clean["alt_evidence"] = list(rec.get("alt_evidence") or [])
                 accepted_items.append(clean)
 
         EVAL_DIR.mkdir(parents=True, exist_ok=True)
