@@ -1,0 +1,18 @@
+{
+  "screened_at": "2026-12-15T13:50:46.854507+00:00",
+  "model": "gpt-6-luna",
+  "ingest_run_id": "c22_pymupdf_text_recursive_400_60_t1",
+  "retrieval_config": "hybrid_rrf_bge",
+  "total_questions": 195,
+  "api_calls": 1336,
+  "prompt_tokens": 759987,
+  "completion_tokens": 120784,
+  "estimated_cost_usd": 0.1364,
+  "max_cost_usd": 1.5,
+  "stopped_by_budget": false,
+  "flags": {
+    "possible_alt_evidence": 130,
+    "answer_found_elsewhere": 22,
+    "quote_support_weak": 46
+  }
+}

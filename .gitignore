@@ -33,3 +33,6 @@ __pycache__/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+eval/screening_candidates.json
+eval/goldset_review_state.jsonl
