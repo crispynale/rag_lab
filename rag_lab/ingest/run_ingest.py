@@ -1,7 +1,7 @@
-"""Configurable ingest runner with unified PDF header/footer cleaning and glue_suspects metrics.
+"""Configurable ingest runner with hard token limit, row_split, camel_glue & mixed_script metrics.
 
 Usage:
-    python -m rag_lab.ingest.run_ingest --config configs/ingest_baseline.yaml
+    python -m rag_lab.ingest.run_ingest --config configs/grid_pymupdf_text_fixed.yaml
 """
 
 from __future__ import annotations
@@ -18,11 +18,11 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 import yaml
 
-from rag_lab.ingest.chunkers import TOKENIZER_NAME, TokenCounter, chunk_blocks
+from rag_lab.ingest.chunkers import DEFAULT_MAX_TOKENS_HARD, TOKENIZER_NAME, TokenCounter, chunk_blocks
 from rag_lab.ingest.cleaning import (
     DEFAULT_CLEANING_FLAGS,
     clean_blocks,
@@ -32,28 +32,46 @@ from rag_lab.ingest.parsers import parse_docling_batch, parse_document
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 
-# Word token regex (letters only, length >= 6)
-_WORD_RE = re.compile(r"[a-zA-Zа-яёА-ЯЁәіңғүұқөһӘІҢҒҮҰҚӨҺ]{6,}")
-_GLUE_CASE_RE = re.compile(r"[a-zа-яёәіңғүұқөһ][A-ZА-ЯЁӘІҢҒҮҰҚӨҺ]")
-_GLUE_SCRIPT_RE = re.compile(
-    r"[а-яёА-ЯЁәіңғүұқөһӘІҢҒҮҰҚӨҺ][a-zA-Z]|[a-zA-Z][а-яёА-ЯЁәіңғүұқөһӘІҢҒҮҰҚӨҺ]"
-)
+_WORD_6_RE = re.compile(r"[a-zA-Zа-яёА-ЯЁәіңғүұқөһӘІҢҒҮҰҚӨҺ]{6,}")
+_WORD_4_RE = re.compile(r"[a-zA-Zа-яёА-ЯЁәіңғүұқөһӘІҢҒҮҰҚӨҺ]{4,}")
+_CAMEL_GLUE_RE = re.compile(r"[a-zа-яёәіңғүұқөһ][A-ZА-ЯЁӘІҢҒҮҰҚӨҺ]")
+_CYR_RE = re.compile(r"[а-яёА-ЯЁәіңғүұқөһӘІҢҒҮҰҚӨҺ]")
+_LAT_RE = re.compile(r"[a-zA-Z]")
 
 
-def detect_glue_suspects(texts: List[str], max_examples: int = 5) -> Tuple[int, List[str]]:
-    """Count glued-word suspects (camelCase inside >=6-char word or Cyrillic+Latin touch)."""
-    count = 0
-    examples: List[str] = []
-    seen = set()
+def detect_glue_metrics(texts: List[str], max_examples: int = 10) -> Dict[str, Any]:
+    """Compute camel_glue and mixed_script separately, with up to max_examples each."""
+    camel_count = 0
+    camel_examples: List[str] = []
+    camel_seen = set()
+
+    mixed_count = 0
+    mixed_examples: List[str] = []
+    mixed_seen = set()
+
     for txt in texts:
-        for m in _WORD_RE.finditer(txt):
+        for m in _WORD_6_RE.finditer(txt):
             w = m.group(0)
-            if _GLUE_CASE_RE.search(w) or _GLUE_SCRIPT_RE.search(w):
-                count += 1
-                if len(examples) < max_examples and w not in seen:
-                    seen.add(w)
-                    examples.append(w)
-    return count, examples
+            if _CAMEL_GLUE_RE.search(w):
+                camel_count += 1
+                if len(camel_examples) < max_examples and w not in camel_seen:
+                    camel_seen.add(w)
+                    camel_examples.append(w)
+
+        for m in _WORD_4_RE.finditer(txt):
+            w = m.group(0)
+            if _CYR_RE.search(w) and _LAT_RE.search(w):
+                mixed_count += 1
+                if len(mixed_examples) < max_examples and w not in mixed_seen:
+                    mixed_seen.add(w)
+                    mixed_examples.append(w)
+
+    return {
+        "camel_glue": camel_count,
+        "camel_glue_examples": camel_examples,
+        "mixed_script": mixed_count,
+        "mixed_script_examples": mixed_examples,
+    }
 
 
 def _get_git_commit() -> str:
@@ -113,13 +131,15 @@ def _write_stats_md(
     all_chunks: List[Dict[str, Any]],
     per_doc_stats: List[Dict[str, Any]],
     timings: Dict[str, float],
-    glue_count: int,
-    glue_examples: List[str],
+    glue: Dict[str, Any],
+    mixed_fixed_total: int,
+    mixed_fixed_examples: List[Tuple[str, str]],
 ) -> None:
     lengths = [c["n_tokens"] for c in all_chunks]
     empty_chunks = sum(1 for c in all_chunks if not c["text"].strip())
     short_chunks = sum(1 for c in all_chunks if 0 < c["n_tokens"] < 20)
     table_chunks = sum(1 for c in all_chunks if c["block_type"] == "table")
+    row_split_chunks = sum(1 for c in all_chunks if c.get("row_split"))
     total_removed = sum(d["cleaning"]["total_chars_removed"] for d in per_doc_stats)
 
     med = statistics.median(lengths) if lengths else 0.0
@@ -133,26 +153,37 @@ def _write_stats_md(
         "",
         f"- **Parser:** `{cfg['parser']}` (для DOCX: `{'docling_md' if cfg['parser'] == 'docling_md' else 'docx_text'}`)",
         f"- **Chunker:** `{cfg['chunker']}`",
-        f"- **Cleaning:** `{cfg.get('cleaning', {})}`",
         f"- **Документов обработано:** {len(per_doc_stats)}",
-        f"- **Всего чанков:** {len(all_chunks)} (из них табличных: {table_chunks})",
+        f"- **Всего чанков:** {len(all_chunks)} (табличных: {table_chunks}, `row_split=true`: {row_split_chunks})",
         f"- **Длина чанков (токены `{TOKENIZER_NAME}`):** min={min_l}, median={med:.1f}, mean={mean:.1f}, p95={p95:.1f}, max={max_l}",
         f"- **Пустых чанков:** {empty_chunks} | **Слишком коротких (<20 токенов):** {short_chunks}",
         f"- **Символов удалено очисткой (всего):** {total_removed}",
-        f"- **glue_suspects:** {glue_count} (примеры: `{glue_examples}`)",
+        f"- **camel_glue:** {glue['camel_glue']} (примеры: `{glue['camel_glue_examples']}`)",
+        f"- **mixed_script:** {glue['mixed_script']} (примеры: `{glue['mixed_script_examples']}`)",
+        f"- **normalize_mixed_script исправлено слов:** {mixed_fixed_total}",
         f"- **Время работы:** parse={timings['parse_s']:.2f}s, clean={timings['clean_s']:.2f}s, chunk={timings['chunk_s']:.2f}s, total={timings['total_s']:.2f}s",
         "",
+    ]
+
+    if mixed_fixed_examples:
+        lines.append("### Примеры исправлений `normalize_mixed_script` (до → после)")
+        lines.append("")
+        for before, after in mixed_fixed_examples[:20]:
+            lines.append(f"- `{before}` → `{after}`")
+        lines.append("")
+
+    lines.extend([
         "## Статистика по документам",
         "",
-        "| doc_id | fmt | parser_used | lang | blocks_raw | blocks_clean | chunks | tables | removed_total | headers_footers | glue_suspects |",
+        "| doc_id | fmt | parser_used | lang | chunks | tables | row_split | removed_total | camel_glue | mixed_script | mixed_fixed |",
         "|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|",
-    ]
+    ])
     for d in per_doc_stats:
         cl = d["cleaning"]
         lines.append(
             f"| `{d['doc_id']}` | {d['format']} | `{d['parser_used']}` | {d['language']} | "
-            f"{d['blocks_raw']} | {d['blocks_clean']} | {d['chunks']} | {d['table_chunks']} | "
-            f"{cl['total_chars_removed']} | {cl['remove_headers_footers']} | {d['glue_suspects']} |"
+            f"{d['chunks']} | {d['table_chunks']} | {d['row_split_chunks']} | "
+            f"{cl['total_chars_removed']} | {d['camel_glue']} | {d['mixed_script']} | {cl['mixed_script_words_fixed']} |"
         )
 
     stats_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -165,7 +196,11 @@ def run_ingest(config_path: Path) -> Path:
     run_id = cfg["run_id"]
     parser_name = cfg["parser"]
     cleaning_cfg = {**DEFAULT_CLEANING_FLAGS, **(cfg.get("cleaning") or {})}
-    chunker_cfg = cfg.get("chunker") or {"type": "fixed", "chunk_size": 400, "chunk_overlap": 60}
+    chunker_cfg = {
+        "max_tokens_hard": DEFAULT_MAX_TOKENS_HARD,
+        **(cfg.get("chunker") or {"type": "fixed", "chunk_size": 400, "chunk_overlap": 60}),
+    }
+    max_tokens_hard = int(chunker_cfg["max_tokens_hard"])
     doc_filter = cfg.get("doc_filter") or {"status": "active"}
 
     manifest_path = ROOT / cfg.get("manifest_path", "corpus/manifest.csv")
@@ -177,7 +212,6 @@ def run_ingest(config_path: Path) -> Path:
     counter = TokenCounter()
     _ = counter.count("warmup")
 
-    # Resolve available local files
     valid_docs: List[Tuple[Dict[str, str], Path]] = []
     for row in docs:
         doc_id = row["doc_id"].strip()
@@ -188,7 +222,6 @@ def run_ingest(config_path: Path) -> Path:
             continue
         valid_docs.append((row, fpath))
 
-    # If parser is docling_md, run Docling ONCE in batch mode to avoid reloading weights per doc
     docling_blocks_map: Dict[str, List[Dict[str, Any]]] = {}
     docling_timings: Dict[str, float] = {}
     t_parse = 0.0
@@ -200,6 +233,8 @@ def run_ingest(config_path: Path) -> Path:
 
     all_chunks: List[Dict[str, Any]] = []
     per_doc_stats: List[Dict[str, Any]] = []
+    all_mixed_examples: List[Tuple[str, str]] = []
+    seen_mixed_pairs = set()
     t_clean = 0.0
     t_chunk = 0.0
 
@@ -223,7 +258,6 @@ def run_ingest(config_path: Path) -> Path:
 
         t0 = time.perf_counter()
         if cleaning_cfg.get("enabled", True):
-            # Unified PDF header/footer detection via PyMuPDF bbox for ALL parsers
             rm_map = None
             if fmt == "pdf" and cleaning_cfg.get("remove_headers_footers", True):
                 rm_map = detect_pdf_header_footer_map(
@@ -232,7 +266,7 @@ def run_ingest(config_path: Path) -> Path:
                     min_page_ratio=float(cleaning_cfg.get("header_footer_min_page_ratio", 0.40)),
                 )
             elif fmt == "docx":
-                rm_map = {}  # Word headers/footers not read by parser
+                rm_map = {}
             cleaned_blocks, clean_stats = clean_blocks(raw_blocks, flags=cleaning_cfg, page_remove_map=rm_map)
         else:
             cleaned_blocks = raw_blocks
@@ -242,13 +276,28 @@ def run_ingest(config_path: Path) -> Path:
                 "fix_hyphenation": 0,
                 "normalize_whitespace": 0,
                 "unicode_nfkc": 0,
+                "mixed_script_words_fixed": 0,
+                "mixed_script_examples": [],
                 "total_chars_removed": 0,
             }
         t_clean += time.perf_counter() - t0
 
+        for pair in clean_stats.get("mixed_script_examples", []):
+            if pair not in seen_mixed_pairs and len(all_mixed_examples) < 30:
+                seen_mixed_pairs.add(pair)
+                all_mixed_examples.append(tuple(pair))
+
         t0 = time.perf_counter()
         doc_chunks = chunk_blocks(cleaned_blocks, doc_id=doc_id, chunker_cfg=chunker_cfg, counter=counter)
         t_chunk += time.perf_counter() - t0
+
+        # Assert hard limit at ingest time
+        for ch in doc_chunks:
+            if ch["n_tokens"] > max_tokens_hard:
+                raise RuntimeError(
+                    f"Hard token limit violated in {doc_id}/{ch['chunk_id']}: "
+                    f"{ch['n_tokens']} > {max_tokens_hard}"
+                )
 
         chunker_label = (
             f"{chunker_cfg.get('type')}_"
@@ -256,7 +305,7 @@ def run_ingest(config_path: Path) -> Path:
             f"{chunker_cfg.get('chunk_overlap', chunker_cfg.get('child_size', ''))}"
         ).strip("_")
 
-        doc_glue_count, _ = detect_glue_suspects([c["text"] for c in doc_chunks])
+        doc_glue = detect_glue_metrics([c["text"] for c in doc_chunks], max_examples=5)
 
         for ch in doc_chunks:
             record = {
@@ -272,9 +321,10 @@ def run_ingest(config_path: Path) -> Path:
                 "text": ch["text"],
                 "n_tokens": ch["n_tokens"],
                 "block_type": ch["block_type"],
+                "row_split": bool(ch.get("row_split", False)),
                 "parser": effective_parser,
                 "chunker": chunker_label,
-                "cleaning_flags": cleaning_cfg,
+                "cleaning_flags": {k: v for k, v in cleaning_cfg.items() if k != "brand_allowlist"},
                 "access_role_sim": access_role,
                 "doc_version_note": version_note,
             }
@@ -290,14 +340,18 @@ def run_ingest(config_path: Path) -> Path:
                 "blocks_clean": len(cleaned_blocks),
                 "chunks": len(doc_chunks),
                 "table_chunks": sum(1 for c in doc_chunks if c["block_type"] == "table"),
-                "cleaning": clean_stats,
-                "glue_suspects": doc_glue_count,
+                "row_split_chunks": sum(1 for c in doc_chunks if c.get("row_split")),
+                "cleaning": {k: v for k, v in clean_stats.items() if k != "mixed_script_examples"},
+                "camel_glue": doc_glue["camel_glue"],
+                "mixed_script": doc_glue["mixed_script"],
                 "docling_s": docling_timings.get(doc_id),
             }
         )
         print(
-            f"  [{doc_id}] ({fmt}/{effective_parser}) blocks={len(raw_blocks)}->{len(cleaned_blocks)}, "
-            f"chunks={len(doc_chunks)}, removed={clean_stats['total_chars_removed']}, glue={doc_glue_count}",
+            f"  [{doc_id}] ({fmt}/{effective_parser}) chunks={len(doc_chunks)} "
+            f"(row_split={per_doc_stats[-1]['row_split_chunks']}), "
+            f"camel={doc_glue['camel_glue']}, mixed={doc_glue['mixed_script']}, "
+            f"mixed_fixed={clean_stats['mixed_script_words_fixed']}",
             flush=True,
         )
 
@@ -308,25 +362,24 @@ def run_ingest(config_path: Path) -> Path:
         "chunk_s": round(t_chunk, 3),
         "total_s": round(total_s, 3),
     }
-    total_glue, glue_examples = detect_glue_suspects([c["text"] for c in all_chunks], max_examples=5)
+    glue_all = detect_glue_metrics([c["text"] for c in all_chunks], max_examples=10)
+    mixed_fixed_total = sum(d["cleaning"]["mixed_script_words_fixed"] for d in per_doc_stats)
 
-    # 1. chunks.jsonl
     with (out_dir / "chunks.jsonl").open("w", encoding="utf-8") as f:
         for rec in all_chunks:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
-    # 2. run_config.yaml
     (out_dir / "run_config.yaml").write_text(
         yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8"
     )
 
-    # 3. run_meta.json
     meta = {
         "run_id": run_id,
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "git_commit": _get_git_commit(),
         "python_version": sys.version.split()[0],
         "tokenizer": TOKENIZER_NAME,
+        "max_tokens_hard": max_tokens_hard,
         "versions": {
             "pymupdf": _pkg_version("pymupdf"),
             "pymupdf4llm": _pkg_version("pymupdf4llm"),
@@ -337,8 +390,13 @@ def run_ingest(config_path: Path) -> Path:
         },
         "documents_processed": len(per_doc_stats),
         "total_chunks": len(all_chunks),
-        "glue_suspects": total_glue,
-        "glue_examples": glue_examples,
+        "row_split_chunks": sum(1 for c in all_chunks if c["row_split"]),
+        "camel_glue": glue_all["camel_glue"],
+        "camel_glue_examples": glue_all["camel_glue_examples"],
+        "mixed_script": glue_all["mixed_script"],
+        "mixed_script_examples": glue_all["mixed_script_examples"],
+        "mixed_script_words_fixed": mixed_fixed_total,
+        "mixed_script_fixed_examples": [list(p) for p in all_mixed_examples[:20]],
         "timings": timings,
         "docling_per_doc_s": docling_timings or None,
     }
@@ -346,7 +404,6 @@ def run_ingest(config_path: Path) -> Path:
         json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
 
-    # 4. ingest_stats.md
     _write_stats_md(
         out_dir / "ingest_stats.md",
         run_id,
@@ -354,12 +411,14 @@ def run_ingest(config_path: Path) -> Path:
         all_chunks,
         per_doc_stats,
         timings,
-        total_glue,
-        glue_examples,
+        glue_all,
+        mixed_fixed_total,
+        all_mixed_examples[:20],
     )
     print(
         f"Ingest run '{run_id}' complete -> {out_dir} "
-        f"({len(all_chunks)} chunks, glue={total_glue}, {total_s:.2f}s)"
+        f"({len(all_chunks)} chunks, row_split={meta['row_split_chunks']}, "
+        f"camel={glue_all['camel_glue']}, mixed={glue_all['mixed_script']}, {total_s:.2f}s)"
     )
     return out_dir
 

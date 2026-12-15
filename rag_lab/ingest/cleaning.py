@@ -1,15 +1,11 @@
 """Unified configurable document text cleaning (parser-agnostic for PDFs).
 
-Key design (Part 3):
-  1. `detect_pdf_header_footer_map(pdf_path, zone_ratio=0.12, min_page_ratio=0.40)`
-     inspects the PDF via PyMuPDF blocks with bbox, finds lines in top/bottom
-     `zone_ratio` repeating on >= `min_page_ratio` of pages (normalizing digits
-     to `#`, collapsing spaces, preserving case), and returns a per-page map of
-     normalized strings to remove.
-  2. That exact map is applied uniformly to ALL parsers (`pymupdf_text`,
-     `pymupdf4llm_md`, `docling_md`).
-  3. DOCX headers/footers are never read by `docx_text`, so margin stripping is
-     skipped for DOCX (`page=None`).
+Includes:
+  - Unified PDF header/footer removal via PyMuPDF bbox (default zone 12%, >=40% pages)
+  - PUA/bullet normalization, hyphenation repair, Unicode NFKC, whitespace normalization
+  - Optional `normalize_mixed_script` (default OFF): fixes Cyrillic/Latin homoglyphs
+    in mixed-script words (len >= 4) using the dominant script of the word, skipping
+    uppercase acronyms <= 3 and configured brand_allowlist.
 """
 
 from __future__ import annotations
@@ -21,6 +17,32 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 import pymupdf
 
+DEFAULT_BRAND_ALLOWLIST: List[str] = [
+    "eQyzmet",
+    "eGov",
+    "iPhone",
+    "macOS",
+    "OneDrive",
+    "SharePoint",
+    "PowerPoint",
+    "JavaScript",
+    "TypeScript",
+    "LinkedIn",
+    "YouTube",
+    "KazNMU",
+    "AlmaU",
+    "KEGOC",
+    "KASE",
+    "AITU",
+    "IITU",
+    "QIC",
+    "KMG",
+    "LLP",
+    "NJSC",
+    "JSC",
+    "ISO",
+]
+
 DEFAULT_CLEANING_FLAGS: Dict[str, Any] = {
     "enabled": True,
     "remove_headers_footers": True,
@@ -30,6 +52,8 @@ DEFAULT_CLEANING_FLAGS: Dict[str, Any] = {
     "fix_hyphenation": True,
     "normalize_whitespace": True,
     "unicode_nfkc": True,
+    "normalize_mixed_script": False,
+    "brand_allowlist": DEFAULT_BRAND_ALLOWLIST,
 }
 
 PAGE_NUMBER_PATTERNS = [
@@ -40,10 +64,25 @@ PAGE_NUMBER_PATTERNS = [
 
 BULLET_CHARS = "\u2022\u2023\u25e6\u2043\u2219\u25aa\u25ab\u25cf\u25cb\uf0b7\uf0a7\uf0d8\uf0fc\uf076"
 
+LAT_TO_CYR = str.maketrans({
+    "A": "А", "B": "В", "C": "С", "E": "Е", "H": "Н", "K": "К",
+    "M": "М", "O": "О", "P": "Р", "T": "Т", "X": "Х",
+    "a": "а", "c": "с", "e": "е", "o": "о", "p": "р", "x": "х", "y": "у",
+})
+
+CYR_TO_LAT = str.maketrans({
+    "А": "A", "В": "B", "С": "C", "Е": "E", "Н": "H", "К": "K",
+    "М": "M", "О": "O", "Р": "P", "Т": "T", "Х": "X",
+    "а": "a", "с": "c", "е": "e", "о": "o", "р": "p", "х": "x", "у": "y",
+})
+
+_LETTER_WORD_RE = re.compile(r"[a-zA-Zа-яёА-ЯЁәіңғүұқөһӘІҢҒҮҰҚӨҺ]+")
+_CYR_RE = re.compile(r"[а-яёА-ЯЁәіңғүұқөһӘІҢҒҮҰҚӨҺ]")
+_LAT_RE = re.compile(r"[a-zA-Z]")
+
 
 def normalize_template_line(line: str) -> str:
     """Normalize a line for header/footer matching: digits -> '#', collapse spaces, preserve case."""
-    # Strip lightweight Markdown decorators so pymupdf4llm / docling lines match PyMuPDF lines
     s = line.strip()
     s = re.sub(r"^#{1,6}\s+", "", s)
     s = re.sub(r"[*_`]+", "", s)
@@ -65,10 +104,7 @@ def detect_pdf_header_footer_map(
     zone_ratio: float = 0.12,
     min_page_ratio: float = 0.40,
 ) -> Dict[int, Set[str]]:
-    """Detect repeating top/bottom margin lines directly from PDF via PyMuPDF bbox.
-
-    Returns {page_no (1-based): set of normalized lines to remove on that page}.
-    """
+    """Detect repeating top/bottom margin lines directly from PDF via PyMuPDF bbox."""
     line_pages: Dict[str, Set[int]] = {}
     page_margin_lines: Dict[int, Set[str]] = {}
 
@@ -194,7 +230,6 @@ def _apply_header_footer_map(
             cleaned_blocks.append(dict(b))
             continue
 
-        # Also check if entire block (single-line or multi-line wrapped) matches a target
         lines = text.splitlines()
         kept_lines: List[str] = []
         for line in lines:
@@ -202,7 +237,6 @@ def _apply_header_footer_map(
             if norm in targets or _is_standalone_page_number(line):
                 chars_removed += len(line)
                 continue
-            # Handle Markdown table rows whose cell text matches a repeating header line
             if line.strip().startswith("|") and line.strip().endswith("|"):
                 cells_joined = normalize_template_line(line.replace("|", " "))
                 if cells_joined and cells_joined in targets:
@@ -247,7 +281,20 @@ def _normalize_whitespace(text: str, is_table: bool = False) -> Tuple[str, int]:
     orig_len = len(text)
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     if is_table:
-        text = "\n".join(line.rstrip() for line in text.splitlines()).strip()
+        # Collapse alignment padding spaces inside Markdown table cells & separators
+        out_lines = []
+        for line in text.splitlines():
+            s = line.strip()
+            if s.startswith("|") and s.endswith("|"):
+                if re.match(r"^\|[\s:\-\|]+\|$", s):
+                    cols = [c.strip() for c in s.strip("|").split("|")]
+                    out_lines.append("| " + " | ".join(["---"] * len(cols)) + " |")
+                else:
+                    cells = [re.sub(r"[ \t]{2,}", " ", c).strip() for c in s.strip("|").split("|")]
+                    out_lines.append("| " + " | ".join(cells) + " |")
+            else:
+                out_lines.append(re.sub(r"[ \t]{2,}", " ", line).rstrip())
+        text = "\n".join(out_lines).strip()
     else:
         text = re.sub(r"[ \t]{2,}", " ", text)
         text = re.sub(r"[ \t]+\n", "\n", text)
@@ -263,19 +310,63 @@ def _unicode_nfkc(text: str) -> Tuple[str, int]:
     return out, max(0, orig_len - len(out))
 
 
+def normalize_mixed_script_text(
+    text: str,
+    brand_allowlist: Optional[List[str]] = None,
+) -> Tuple[str, int, List[Tuple[str, str]]]:
+    """Fix mixed Cyrillic/Latin homoglyphs in words of length >= 4.
+
+    Skips uppercase acronyms <= 3 and words in brand_allowlist (case-insensitive).
+    Returns (fixed_text, fixed_word_count, list_of_(before, after)_examples).
+    """
+    allow_lower = {b.lower() for b in (brand_allowlist if brand_allowlist is not None else DEFAULT_BRAND_ALLOWLIST)}
+    fixed_count = 0
+    examples: List[Tuple[str, str]] = []
+
+    def _replace(match: re.Match) -> str:
+        nonlocal fixed_count
+        word = match.group(0)
+        if len(word) < 4:
+            return word
+        if word.isupper() and len(word) <= 3:
+            return word
+        if word.lower() in allow_lower:
+            return word
+
+        cyr_n = len(_CYR_RE.findall(word))
+        lat_n = len(_LAT_RE.findall(word))
+        if cyr_n == 0 or lat_n == 0:
+            return word
+
+        if cyr_n >= lat_n:
+            candidate = word.translate(LAT_TO_CYR)
+        else:
+            candidate = word.translate(CYR_TO_LAT)
+
+        if candidate != word:
+            fixed_count += 1
+            examples.append((word, candidate))
+        return candidate
+
+    new_text = _LETTER_WORD_RE.sub(_replace, text)
+    return new_text, fixed_count, examples
+
+
 def clean_blocks(
     blocks: List[Dict[str, Any]],
     flags: Dict[str, Any] | None = None,
     page_remove_map: Optional[Dict[int, Set[str]]] = None,
-) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """Run configured cleaning pipeline on document blocks."""
     cfg = {**DEFAULT_CLEANING_FLAGS, **(flags or {})}
-    stats: Dict[str, int] = {
+    stats: Dict[str, Any] = {
         "remove_headers_footers": 0,
         "clean_pua_and_bullets": 0,
         "fix_hyphenation": 0,
         "normalize_whitespace": 0,
         "unicode_nfkc": 0,
+        "mixed_script_words_fixed": 0,
+        "mixed_script_examples": [],
         "total_chars_removed": 0,
     }
 
@@ -294,7 +385,9 @@ def clean_blocks(
         working, rem = _apply_header_footer_map(working, rm_map)
         stats["remove_headers_footers"] += rem
 
+    allowlist = cfg.get("brand_allowlist", DEFAULT_BRAND_ALLOWLIST)
     out_blocks: List[Dict[str, Any]] = []
+
     for b in working:
         text = b.get("text") or ""
         is_table = b.get("block_type") == "table"
@@ -314,6 +407,12 @@ def clean_blocks(
         if cfg.get("normalize_whitespace", True):
             text, rem = _normalize_whitespace(text, is_table=is_table)
             stats["normalize_whitespace"] += rem
+
+        if cfg.get("normalize_mixed_script", False):
+            text, fixed_n, exs = normalize_mixed_script_text(text, brand_allowlist=allowlist)
+            stats["mixed_script_words_fixed"] += fixed_n
+            if len(stats["mixed_script_examples"]) < 50:
+                stats["mixed_script_examples"].extend(exs[: 50 - len(stats["mixed_script_examples"])])
 
         if text:
             nb = dict(b)

@@ -1,6 +1,8 @@
 # Local corpus files (never commit raw documents)
 corpus/raw/
 data/chunks/
+eval/passages_index.jsonl
+eval/corpus_search_index.jsonl
 
 # Python virtual environments
 .venv/

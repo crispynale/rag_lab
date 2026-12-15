@@ -44,4 +44,12 @@ foreach ($c in @(
 
 # 5. Быстрые юнит-тесты
 pytest -v tests/test_ingest.py
+
+# 6. Генерация черновика золотого набора (требует $env:OPENAI_API_KEY)
+python scripts/make_goldset_draft.py --config configs/goldset_draft.yaml --pilot 5
+python scripts/make_goldset_draft.py --config configs/goldset_draft.yaml
+
+# 7. Локальная страница ревью золотого набора (без внешних зависимостей)
+python -m eval.review.serve
+# Откройте http://127.0.0.1:8765 в браузере
 ```

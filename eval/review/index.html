@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>rag_lab — Ревью золотого набора</title>
+<style>
+  :root { --bg: #0f172a; --card: #1e293b; --border: #334155; --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; --ok: #22c55e; --warn: #f59e0b; --err: #ef4444; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 18px; border-bottom: 1px solid var(--border); background: #0b1220; }
+  header h1 { font-size: 16px; margin: 0 12px 0 0; }
+  select, input, textarea, button { background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 13px; }
+  button { cursor: pointer; font-weight: 600; }
+  button:hover { border-color: var(--accent); }
+  .btn-ok { background: #14532d; border-color: var(--ok); }
+  .btn-edit { background: #451a03; border-color: var(--warn); }
+  .btn-err { background: #450a0a; border-color: var(--err); }
+  .counter { margin-left: auto; font-size: 13px; color: var(--accent); font-weight: 600; }
+  main { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 16px; height: calc(100vh - 58px); }
+  .pane { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  .badges { display: flex; flex-wrap: wrap; gap: 6px; }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #0f172a; border: 1px solid var(--border); color: var(--muted); }
+  .badge.status-accepted { border-color: var(--ok); color: var(--ok); }
+  .badge.status-edited { border-color: var(--warn); color: var(--warn); }
+  .badge.status-rejected { border-color: var(--err); color: var(--err); }
+  .label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 4px; }
+  textarea { width: 100%; min-height: 68px; resize: vertical; font-family: inherit; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
+  .ctx-muted { color: var(--muted); font-size: 13px; white-space: pre-wrap; border-left: 2px solid var(--border); padding-left: 10px; }
+  .ctx-main { background: #0f172a; padding: 12px; border-radius: 8px; border: 1px solid var(--border); white-space: pre-wrap; line-height: 1.5; font-size: 14px; }
+  mark { background: #facc15; color: #0f172a; padding: 1px 3px; border-radius: 3px; }
+  .search-box { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 10px; }
+  .search-hit { background: #0f172a; border: 1px solid var(--border); border-radius: 6px; padding: 8px; margin-top: 6px; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>rag_lab Goldset Review</h1>
+  <select id="fDoc"><option value="">Все документы</option></select>
+  <select id="fType"><option value="">Все типы</option></select>
+  <select id="fLang"><option value="">Все языки</option></select>
+  <select id="fStatus">
+    <option value="">Все статусы</option>
+    <option value="pending">pending</option>
+    <option value="accepted">accepted</option>
+    <option value="edited">edited</option>
+    <option value="rejected">rejected</option>
+  </select>
+  <button id="prevBtn">← Пред.</button>
+  <button id="nextBtn">След. →</button>
+  <span class="counter" id="counter">Проверено 0 из 0</span>
+</header>
+<main>
+  <section class="pane" id="leftPane"></section>
+  <section class="pane" id="rightPane"></section>
+</main>
+<script>
+let allItems = [];
+let filtered = [];
+let idx = 0;
+
+function esc(s) {
+  return (s || "").replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+}
+
+function highlight(text, quotes) {
+  let html = esc(text || "");
+  for (const q of quotes || []) {
+    if (!q || q.length < 4) continue;
+    const eq = esc(q);
+    const re = new RegExp(eq.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'), 'i');
+    html = html.replace(re, m => `<mark>${m}</mark>`);
+  }
+  return html;
+}
+
+function populateFilters() {
+  const docs = [...new Set(allItems.map(i => (i.evidence?.[0]?.doc_id) || (i.source_passage_id || "").split("__")[0]))].sort();
+  const types = [...new Set(allItems.map(i => i.question_type))].sort();
+  const langs = [...new Set(allItems.map(i => i.language))].sort();
+  for (const [id, vals] of [["fDoc", docs], ["fType", types], ["fLang", langs]]) {
+    const sel = document.getElementById(id);
+    const cur = sel.value;
+    while (sel.options.length > 1) sel.remove(1);
+    for (const v of vals) { const o = document.createElement("option"); o.value = v; o.textContent = v; sel.appendChild(o); }
+    sel.value = cur;
+  }
+}
+
+function applyFilters() {
+  const fd = fDoc.value, ft = fType.value, fl = fLang.value, fs = fStatus.value;
+  filtered = allItems.filter(i => {
+    const docId = (i.evidence?.[0]?.doc_id) || (i.source_passage_id || "").split("__")[0];
+    if (fd && docId !== fd) return false;
+    if (ft && i.question_type !== ft) return false;
+    if (fl && i.language !== fl) return false;
+    if (fs && (i.review_status || "pending") !== fs) return false;
+    return true;
+  });
+  if (idx >= filtered.length) idx = Math.max(0, filtered.length - 1);
+  render();
+}
+
+function updateCounter() {
+  const done = allItems.filter(i => i.review_status && i.review_status !== "pending").length;
+  document.getElementById("counter").textContent = `Проверено ${done} из ${allItems.length} (в фильтре: ${filtered.length}, текущ.: ${filtered.length ? idx + 1 : 0})`;
+}
+
+async function submitReview(status) {
+  const item = filtered[idx];
+  if (!item) return;
+  const qEl = document.getElementById("edQuestion");
+  const aEl = document.getElementById("edAnswer");
+  const cEl = document.getElementById("edQuote");
+  const reasonEl = document.getElementById("rejReason");
+  const noteEl = document.getElementById("revNote");
+
+  const payload = {
+    q_id: item.q_id,
+    review_status: status,
+    question: qEl ? qEl.value.trim() : item.question,
+    short_answer: aEl ? aEl.value.trim() : item.short_answer,
+    reviewer_note: [status === "rejected" ? reasonEl.value : "", noteEl.value.trim()].filter(Boolean).join(": "),
+  };
+  if (cEl && item.evidence && item.evidence.length === 1) {
+    payload.evidence = [{ ...item.evidence[0], quote: cEl.value.trim() }];
+  }
+  const res = await fetch("/api/review", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (data.status === "ok") {
+    const pos = allItems.findIndex(x => x.q_id === item.q_id);
+    if (pos >= 0) allItems[pos] = { ...allItems[pos], ...data.item };
+    if (idx < filtered.length - 1) idx++;
+    applyFilters();
+  }
+}
+
+async function searchCorpus() {
+  const item = filtered[idx];
+  if (!item) return;
+  const box = document.getElementById("searchResults");
+  box.innerHTML = "<div class='ctx-muted'>Поиск по корпусу...</div>";
+  const res = await fetch("/api/search?q=" + encodeURIComponent(item.question));
+  const data = await res.json();
+  if (!data.results.length) {
+    box.innerHTML = "<div class='ctx-muted'>Совпадений не найдено.</div>";
+    return;
+  }
+  box.innerHTML = data.results.map(r => `
+    <div class="search-hit">
+      <div><strong>${esc(r.doc_id)}</strong> (score=${r.score}, page=${r.page ?? "docx"}, sec=${r.section_index ?? "-"})</div>
+      <div>${esc(r.snippet)}</div>
+    </div>
+  `).join("");
+}
+
+function render() {
+  updateCounter();
+  const left = document.getElementById("leftPane");
+  const right = document.getElementById("rightPane");
+  if (!filtered.length) {
+    left.innerHTML = "<p>Нет вопросов для отображения. Запустите <code>scripts/make_goldset_draft.py</code> или измените фильтры.</p>";
+    right.innerHTML = "";
+    return;
+  }
+  const item = filtered[idx];
+  const docId = (item.evidence?.[0]?.doc_id) || (item.source_passage_id || "").split("__")[0];
+  const st = item.review_status || "pending";
+  const quotes = (item.evidence || []).map(e => e.quote).filter(Boolean);
+
+  left.innerHTML = `
+    <div class="badges">
+      <span class="badge">${esc(item.q_id)}</span>
+      <span class="badge">${esc(docId)}</span>
+      <span class="badge">${esc(item.question_type)}</span>
+      <span class="badge">lang: ${esc(item.language)}</span>
+      <span class="badge">answerable: ${item.answerable}</span>
+      ${item.overlap_high ? '<span class="badge status-edited">overlap_high</span>' : ''}
+      <span class="badge status-${esc(st)}">${esc(st)}</span>
+    </div>
+    <div><div class="label">Вопрос</div><textarea id="edQuestion">${esc(item.question)}</textarea></div>
+    <div><div class="label">Краткий ответ</div><textarea id="edAnswer">${esc(item.short_answer)}</textarea></div>
+    ${item.evidence && item.evidence.length === 1 ? `<div><div class="label">Цитата (evidence_quote)</div><textarea id="edQuote">${esc(item.evidence[0].quote)}</textarea></div>` : ''}
+    ${item.evidence && item.evidence.length > 1 ? `<div><div class="label">Цитаты (multi_section)</div><div class="ctx-main">${item.evidence.map(e => "• " + esc(e.quote)).join("\n")}</div></div>` : ''}
+    <div>
+      <div class="label">Причина отклонения / комментарий ревьюера</div>
+      <div class="actions">
+        <select id="rejReason">
+          <option value="неоднозначный">неоднозначный</option>
+          <option value="ответа нет в тексте">ответа нет в тексте</option>
+          <option value="слишком общий">слишком общий</option>
+          <option value="скопирован дословно">скопирован дословно</option>
+          <option value="другое">другое</option>
+        </select>
+        <input id="revNote" placeholder="Комментарий (опционально)" value="${esc(item.reviewer_note || '')}" style="flex:1" />
+      </div>
+    </div>
+    <div class="actions">
+      <button class="btn-ok" onclick="submitReview('accepted')">✓ Принять</button>
+      <button class="btn-edit" onclick="submitReview('edited')">✎ Сохранить правку</button>
+      <button class="btn-err" onclick="submitReview('rejected')">✕ Отклонить</button>
+      ${!item.answerable ? '<button onclick="searchCorpus()">🔍 Искать в корпусе</button>' : ''}
+    </div>
+    ${!item.answerable ? '<div class="search-box"><div class="label">Проверка отсутствия ответа в корпусе</div><div id="searchResults"></div></div>' : ''}
+  `;
+
+  const renderCtx = (ctx, title) => {
+    if (!ctx) return "";
+    const loc = ctx.page ? `стр. ${ctx.page}` : `DOCX sec=${ctx.section_index ?? 0}, para=${JSON.stringify(ctx.paragraph_range)}`;
+    return `
+      <div>
+        <div class="label">${title} — ${esc(ctx.doc_id)} (${loc})</div>
+        ${ctx.context_before ? `<div class="ctx-muted">${esc(ctx.context_before)}</div>` : ""}
+        <div class="ctx-main">${highlight(ctx.text, quotes)}</div>
+        ${ctx.context_after ? `<div class="ctx-muted">${esc(ctx.context_after)}</div>` : ""}
+      </div>
+    `;
+  };
+  right.innerHTML = renderCtx(item._context_1, "Отрывок 1") + renderCtx(item._context_2, "Отрывок 2");
+}
+
+for (const id of ["fDoc", "fType", "fLang", "fStatus"]) document.getElementById(id).addEventListener("change", applyFilters);
+document.getElementById("prevBtn").addEventListener("click", () => { if (idx > 0) { idx--; render(); } });
+document.getElementById("nextBtn").addEventListener("click", () => { if (idx < filtered.length - 1) { idx++; render(); } });
+
+fetch("/api/items").then(r => r.json()).then(d => {
+  allItems = d.items || [];
+  populateFilters();
+  applyFilters();
+});
+</script>
+</body>
+</html>

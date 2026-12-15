@@ -9,7 +9,7 @@ from typing import List
 from docx import Document
 
 from rag_lab.ingest.chunkers import TokenCounter, chunk_blocks, split_table_to_chunks
-from rag_lab.ingest.cleaning import clean_blocks, normalize_template_line
+from rag_lab.ingest.cleaning import clean_blocks, normalize_mixed_script_text, normalize_template_line
 from rag_lab.ingest.parsers import parse_docx_text
 
 
@@ -168,12 +168,66 @@ def test_table_never_split_mid_row():
     rows = [f"| Row{i}ValA | Row{i}ValB |" for i in range(1, 15)]
     table_md = "\n".join([header] + rows)
 
-    parts = split_table_to_chunks(table_md, max_tokens=25, counter=counter)
+    parts = split_table_to_chunks(table_md, max_tokens=25, counter=counter, max_tokens_hard=40)
     assert len(parts) > 1
-    for part in parts:
+    for part, is_row_split in parts:
         lines = part.splitlines()
         assert lines[0] == "| ColA | ColB |"
         assert lines[1] == "| --- | --- |"
+        assert is_row_split is False
+
+
+def test_oversized_table_row_splits_with_header_and_hard_limit():
+    """Oversized table row exceeding max_tokens_hard splits by cells/sentences with row_split=True."""
+    counter = WordKeepingCounter()
+    header = "| ColA | ColB |\n| --- | --- |"
+    long_cell = ". ".join(f"Sentence {i} with several words inside cell" for i in range(1, 15))
+    table_md = f"{header}\n| ShortA | {long_cell} |"
+
+    parts = split_table_to_chunks(table_md, max_tokens=30, counter=counter, max_tokens_hard=35)
+    assert len(parts) > 1
+    assert all(is_rs for _, is_rs in parts)
+    for part, _ in parts:
+        assert counter.count(part) <= 35, f"Exceeded hard limit: {counter.count(part)}"
+        assert part.splitlines()[0] == "| ColA | ColB |"
+
+
+def test_normalize_mixed_script_fixes_homoglyphs_and_skips_brands():
+    """Mixed Cyrillic/Latin homoglyphs are normalized to dominant script; brands & <=3 acronyms preserved."""
+    # 'Сommitee' has Cyrillic 'С', 'рolicy' has Cyrillic 'р', 'Кoмпaния' has Latin 'o','a'
+    text = "The Сommitee updated eQyzmet and IBM рolicy for Кoмпaния AITU."
+    fixed, count, examples = normalize_mixed_script_text(text)
+    assert count == 3
+    assert "Commitee" in fixed
+    assert "policy" in fixed
+    assert "Компания" in fixed
+    assert "eQyzmet" in fixed
+    assert "IBM" in fixed
+    assert "AITU" in fixed
+
+
+def test_all_generated_chunks_respect_max_tokens_hard():
+    """No chunk in any generated chunks.jsonl may exceed its run's max_tokens_hard (default 480)."""
+    chunks_root = Path(__file__).resolve().parent.parent / "data" / "chunks"
+    if not chunks_root.exists():
+        return
+    for run_dir in chunks_root.glob("grid_*"):
+        jsonl_file = run_dir / "chunks.jsonl"
+        meta_file = run_dir / "run_meta.json"
+        if not jsonl_file.exists():
+            continue
+        limit = 480
+        if meta_file.exists():
+            meta = json.loads(meta_file.read_text(encoding="utf-8"))
+            limit = int(meta.get("max_tokens_hard", 480))
+        with jsonl_file.open("r", encoding="utf-8") as f:
+            for ln in f:
+                if not ln.strip():
+                    continue
+                rec = json.loads(ln)
+                assert rec["n_tokens"] <= limit, (
+                    f"{run_dir.name}/{rec['chunk_id']} exceeded hard limit: {rec['n_tokens']} > {limit}"
+                )
 
 
 def test_chunks_jsonl_schema_allows_null_pages():
