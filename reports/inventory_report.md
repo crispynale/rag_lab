@@ -1,9 +1,9 @@
 # Отчёт инвентаризации корпуса (`rag_lab`)
 
-- **Дата запуска:** 2026-12-14
-- **Документов в манифесте:** 20
-- **Успешно обработано локально:** 13
-- **Ошибок скачивания:** 0
+- **Дата запуска:** 2026-12-15
+- **Документов в манифесте:** 24
+- **Успешно обработано локально:** 16
+- **Ошибок скачивания:** 1
 - **Документов с garbled_text_layer:** 0
 
 ## Сводная таблица
@@ -17,7 +17,7 @@
 | `kase_anticorruption_ru` | cached | 15 | digital (15/15, 100%) | ru | no | 0 / 0 | 0 / 0 | — |
 | `ke_anticorruption_ru` | cached | 14 | digital (14/14, 100%) | ru | yes | 1 / 1 | 2 / 4 | — |
 | `samruk_energy_anticorruption_ru` | failed_download | — | — | — | — | — | — | сайт недоступен |
-| `kmg_anticorruption_en` | manual | 27 | digital (27/27, 100%) | en | yes | 18 / 18 | 35 / 39 | — |
+| `kmg_anticorruption_en` | cached | 27 | digital (27/27, 100%) | en | yes | 18 / 18 | 35 / 39 | — |
 | `halyk_finance_anticorruption_ru` | cached | 10 | digital (10/10, 100%) | ru | no | 0 / 0 | 0 / 0 | — |
 | `freedom_bank_anticorruption_ru` | failed_download | — | — | — | — | — | — | HTTP 404 |
 | `rk_anticorruption_concept_2022_2026` | cached | 38 | digital (38/38, 100%) | en | yes | 12 / 13 | 12 / 17 | — |
@@ -30,6 +30,10 @@
 | `zhetysu_academic_integrity_en` | cached | 18 | digital (18/18, 100%) | en | yes | 6 / 9 | 7 / 32 | — |
 | `tau_academic_honesty_en` | cached | 6 | digital (6/6, 100%) | en | yes | 0 / 0 | 2 / 5 | — |
 | `nnc_anticorruption_ru` | failed_download | — | — | — | — | — | — | HTTP 404; возможно повреждён текстовый слой |
+| `rk_anticorruption_concept_2022_2026_ru` | error | — | — | — | — | — | — | Network/request error (attempt 3/3): HTTPSConnectionPool(host='astana.kgd.gov.kz', port=443): Max retries exceeded with url: /sites/default/files/koncepciya_0.docx (Caused by ConnectTimeoutError(<HTTPSConnection(host='astana.kgd.gov.kz', port=443) at 0x1e296dcb4d0>, 'Connection to astana.kgd.gov.kz timed out. (connect timeout=15)')) |
+| `antikor_national_report_2021_ru` | downloaded (HTTP 200) | — (400 абз.) | digital (docx) | ru | yes | docx: 5 / 6 | — | — |
+| `antikor_national_report_2024_ru` | downloaded (HTTP 200) | — (561 абз.) | digital (docx) | ru | yes | docx: 1 / 2 | — | — |
+| `antikor_concept_action_plan_report_2023_ru` | downloaded (HTTP 200) | — (191 абз.) | digital (docx) | ru | yes | docx: 3 / 4 | — | — |
 
 ## Детали по документам
 
@@ -90,7 +94,7 @@
 
 ### `kmg_anticorruption_en` — KazMunayGas Group Anti-Corruption Policy
 - **URL:** https://www.kmg.kz/upload/medialibrary/078/ljm2a6ifayrh7iuchbk3gvajfxy4kj8m/Anti-Corruption Policy.pdf
-- **Статус:** manual
+- **Статус:** cached
 - **Размер:** 321.3 KB | **SHA-256:** `f281d62326a9e845e0bec462b3b60c0e3e8f3c32311949a91c292e0c321e4a63`
 - **Язык (эвристика):** `en` (cyr=0%, lat=100%, kk_spec=0 (0.0% of cyr))
 - **Качество текста:** `garbled_text_layer=no` (alpha=94.8%, weird=0.1%, pua=0, repl=0, ctrl=0, latin1_supp=0)
@@ -111,7 +115,7 @@
 - **Статус:** failed_download
 - **Ошибка:** HTTP 404
 
-### `rk_anticorruption_concept_2022_2026` — Концепция антикоррупционной политики Республики Казахстан на 2022–2026 годы
+### `rk_anticorruption_concept_2022_2026` — Anti-Corruption Policy Concept of the Republic of Kazakhstan for 2022–2026
 - **URL:** https://www.gov.kz/uploads/2023/2/24/344c53f5eef91f537ebd6f6a097c8811_original.499061.pdf
 - **Статус:** cached
 - **Размер:** 487.4 KB | **SHA-256:** `3a29ccddad0c6c2c6fb5f572504b19c899c6788c07f63434c6c1f5d75ae741b7`
@@ -184,3 +188,35 @@
 - **URL:** https://www.nnc.kz/assets/Приложение 1.pdf
 - **Статус:** failed_download
 - **Ошибка:** HTTP 404; возможно повреждён текстовый слой
+
+### `rk_anticorruption_concept_2022_2026_ru` — Концепция антикоррупционной политики Республики Казахстан на 2022–2026 годы
+- **URL:** https://astana.kgd.gov.kz/sites/default/files/koncepciya_0.docx
+- **Статус:** error
+- **Ошибка:** Network/request error (attempt 3/3): HTTPSConnectionPool(host='astana.kgd.gov.kz', port=443): Max retries exceeded with url: /sites/default/files/koncepciya_0.docx (Caused by ConnectTimeoutError(<HTTPSConnection(host='astana.kgd.gov.kz', port=443) at 0x1e296dcb4d0>, 'Connection to astana.kgd.gov.kz timed out. (connect timeout=15)'))
+
+### `antikor_national_report_2021_ru` — Национальный доклад о противодействии коррупции за 2021 год
+- **URL:** https://www.gov.kz/uploads/2022/3/24/972d8ce1650ff0e58bb3f8298d6d16c6_original.316594.docx
+- **Статус:** downloaded (HTTP 200)
+- **Размер:** 309.2 KB | **SHA-256:** `4c110dd4acbcf623367781ac9a2d06eab1463e5bb8406dcd85290e460fabc771`
+- **Язык (эвристика):** `ru` (cyr=98%, lat=2%, kk_spec=40 (0.1% of cyr))
+- **Качество текста:** `garbled_text_layer=no` (alpha=93.7%, weird=0.0%, pua=0, repl=0, ctrl=0, latin1_supp=0)
+- **Таблицы:** `has_tables=yes` | PyMuPDF: 0 strict (0 raw) | pdfplumber: 0 strict (0 raw)
+- **Фрагмент извлечённого текста:** `Агентство Республики Казахстан по противодействию коррупции (Антикоррупционная служба) НАЦИОНАЛЬНЫЙ ДОКЛАД О ПРОТИВОДЕЙСТВИИ КОРРУПЦИИ за 2021 год город Нур-Султан 2022 год СОДЕРЖАНИЕ ВВЕДЕНИЕ Настоящий доклад подготовлен во исполнение Указ...`
+
+### `antikor_national_report_2024_ru` — Национальный доклад о противодействии коррупции за 2024 год
+- **URL:** https://www.gov.kz/uploads/2025/7/1/d5df56d3422e418b6cc416716b72db93_original.207079.DOCX
+- **Статус:** downloaded (HTTP 200)
+- **Размер:** 202.2 KB | **SHA-256:** `943b9463822625bf0d979852e80414651d21aace22fc023cc85eac91ed4f8ec3`
+- **Язык (эвристика):** `ru` (cyr=98%, lat=2%, kk_spec=35 (0.0% of cyr))
+- **Качество текста:** `garbled_text_layer=no` (alpha=94.7%, weird=0.0%, pua=0, repl=0, ctrl=0, latin1_supp=0)
+- **Таблицы:** `has_tables=yes` | PyMuPDF: 0 strict (0 raw) | pdfplumber: 0 strict (0 raw)
+- **Фрагмент извлечённого текста:** `Агентство Республики Казахстан по противодействию коррупции (Антикоррупционная служба) НАЦИОНАЛЬНЫЙ ДОКЛАД О ПРОТИВОДЕЙСТВИИ КОРРУПЦИИ за 2024 год город Астана 2025 год СОДЕРЖАНИЕ ВВЕДЕНИЕ Настоящий доклад подготовлен во исполнение статьи 1...`
+
+### `antikor_concept_action_plan_report_2023_ru` — Отчёт о реализации Плана действий Концепции антикоррупционной политики за 2023 год
+- **URL:** https://www.gov.kz/uploads/2024/4/11/20caae723501d45b44cd77ea18433588_original.114802.docx
+- **Статус:** downloaded (HTTP 200)
+- **Размер:** 112.1 KB | **SHA-256:** `9d1eb7a89fba7f45baa45e3f14cc262170fbd589fa838c71bca844dbe85fe543`
+- **Язык (эвристика):** `ru` (cyr=99%, lat=1%, kk_spec=8 (0.0% of cyr))
+- **Качество текста:** `garbled_text_layer=no` (alpha=94.7%, weird=0.0%, pua=0, repl=0, ctrl=0, latin1_supp=0)
+- **Таблицы:** `has_tables=yes` | PyMuPDF: 0 strict (0 raw) | pdfplumber: 0 strict (0 raw)
+- **Фрагмент извлечённого текста:** `Отчет о реализации Плана действий по реализации Концепции антикоррупционной политики Республики Казахстан на 2022-2026 годы Отчетный период 2023 год Утвержден Указом Президента Республики Казахстан от 2 февраля 2022 года № 802 Государственн...`

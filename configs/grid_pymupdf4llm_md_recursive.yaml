@@ -1,0 +1,17 @@
+run_id: grid_pymupdf4llm_md_recursive_400_60
+parser: pymupdf4llm_md
+cleaning:
+  enabled: true
+  remove_headers_footers: true
+  header_footer_zone_ratio: 0.12
+  header_footer_min_page_ratio: 0.40
+  clean_pua_and_bullets: true
+  fix_hyphenation: true
+  normalize_whitespace: true
+  unicode_nfkc: true
+chunker:
+  type: recursive
+  chunk_size: 400
+  chunk_overlap: 60
+doc_filter:
+  status: active

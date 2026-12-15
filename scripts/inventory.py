@@ -33,6 +33,7 @@ USER_AGENT = (
 MANIFEST_COLUMNS = [
     "doc_id",
     "status",
+    "parallel_group",
     "title",
     "source_org",
     "url",
@@ -71,6 +72,9 @@ class InspectionResult:
     file_size_bytes: int = 0
     sha256: str = ""
     pages: Optional[int] = None
+    paragraphs_count: Optional[int] = None
+    docx_tables_strict: int = 0
+    docx_tables_raw: int = 0
     pages_with_text: int = 0
     text_ratio: float = 0.0
     text_extractable: str = ""
@@ -268,6 +272,13 @@ def download_file(
                 resp.status_code,
                 f"Response is not a valid PDF (Content-Type: {ctype}, first bytes: {content[:40]!r})",
             )
+        if expected_format.lower() == "docx" and not content[:2] == b"PK":
+            ctype = resp.headers.get("Content-Type", "unknown")
+            return (
+                "error",
+                resp.status_code,
+                f"Response is not a valid DOCX/ZIP (Content-Type: {ctype}, first bytes: {content[:40]!r})",
+            )
 
         dest_path.parent.mkdir(parents=True, exist_ok=True)
         dest_path.write_bytes(content)
@@ -368,6 +379,46 @@ def inspect_pdf(path: Path, res: InspectionResult) -> None:
         res.has_tables = "no"
 
 
+def inspect_docx(path: Path, res: InspectionResult) -> None:
+    """Inspect a local DOCX with python-docx (paragraphs, tables, language)."""
+    from docx import Document  # type: ignore
+
+    res.file_size_bytes = path.stat().st_size
+    res.sha256 = compute_sha256(path)
+
+    doc = Document(str(path))
+    para_texts = [p.text.strip() for p in doc.paragraphs if p.text and p.text.strip()]
+    res.paragraphs_count = len(para_texts)
+    res.pages = None
+    res.text_extractable = "digital"
+
+    table_texts: List[str] = []
+    raw_tables = len(doc.tables)
+    strict_tables = 0
+    for tbl in doc.tables:
+        grid = [[cell.text.strip() for cell in row.cells] for row in tbl.rows]
+        if is_valid_table(grid):
+            strict_tables += 1
+        for r in grid:
+            row_txt = " ".join(c for c in r if c)
+            if row_txt:
+                table_texts.append(row_txt)
+
+    res.docx_tables_raw = raw_tables
+    res.docx_tables_strict = strict_tables
+    res.has_tables = "yes" if strict_tables > 0 else "no"
+
+    full_text = "\n".join(para_texts + table_texts)
+    is_garbled, enc_stats = analyze_text_quality(full_text)
+    res.garbled_text_layer = is_garbled
+    res.encoding_stats = enc_stats
+
+    lang, lang_stats = detect_language(full_text)
+    res.language = lang
+    res.lang_stats = lang_stats
+    res.sample_snippet = clean_snippet(full_text)
+
+
 def merge_note(existing: str, tag: str) -> str:
     existing = (existing or "").strip()
     if tag in existing:
@@ -397,15 +448,21 @@ def write_report(report_path: Path, results: List[InspectionResult]) -> None:
     ]
 
     for r in results:
-        pages_str = str(r.pages) if r.pages is not None else "—"
-        if r.pages:
-            text_str = f"{r.text_extractable} ({r.pages_with_text}/{r.pages}, {r.text_ratio:.0%})"
+        if r.fmt == "docx" and r.paragraphs_count is not None:
+            pages_str = f"— ({r.paragraphs_count} абз.)"
+            text_str = "digital (docx)"
+            pm_str = f"docx: {r.docx_tables_strict} / {r.docx_tables_raw}"
+            pp_str = "—"
         else:
-            text_str = r.text_extractable or "—"
+            pages_str = str(r.pages) if r.pages is not None else "—"
+            if r.pages:
+                text_str = f"{r.text_extractable} ({r.pages_with_text}/{r.pages}, {r.text_ratio:.0%})"
+            else:
+                text_str = r.text_extractable or "—"
+            pm_str = f"{r.pymupdf_tables_strict} / {r.pymupdf_tables_raw}" if r.local_path else "—"
+            pp_str = f"{r.pdfplumber_tables_strict} / {r.pdfplumber_tables_raw}" if r.local_path else "—"
         lang_str = r.language or "—"
         has_tbl_str = r.has_tables if r.local_path else "—"
-        pm_str = f"{r.pymupdf_tables_strict} / {r.pymupdf_tables_raw}" if r.local_path else "—"
-        pp_str = f"{r.pdfplumber_tables_strict} / {r.pdfplumber_tables_raw}" if r.local_path else "—"
 
         issues = []
         if r.garbled_text_layer:
@@ -557,6 +614,11 @@ def main() -> int:
                 inspect_pdf(res.local_path, res)
             except Exception as exc:
                 res.error = (res.error + "; " if res.error else "") + f"PDF inspection error: {exc}"
+        elif res.local_path and fmt == "docx":
+            try:
+                inspect_docx(res.local_path, res)
+            except Exception as exc:
+                res.error = (res.error + "; " if res.error else "") + f"DOCX inspection error: {exc}"
         elif res.local_path:
             res.file_size_bytes = res.local_path.stat().st_size
             res.sha256 = compute_sha256(res.local_path)

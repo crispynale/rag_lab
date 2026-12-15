@@ -32,8 +32,15 @@ python scripts/inventory.py
 python -m rag_lab.ingest.run_ingest --config configs/ingest_baseline.yaml
 python -m rag_lab.ingest.run_ingest --config configs/ingest_pymupdf4llm_recursive.yaml
 
-# 4. Запуск Docling-парсера (использует отдельное окружение .venv-docling как подпроцесс)
-python -m rag_lab.ingest.run_ingest --config configs/ingest_docling_recursive.yaml
+# 4. Запуск сетки прогонов (3 парсера × 2 чанкера, единая очистка 0.12)
+foreach ($c in @(
+  "configs/grid_pymupdf_text_fixed.yaml",
+  "configs/grid_pymupdf_text_recursive.yaml",
+  "configs/grid_pymupdf4llm_md_fixed.yaml",
+  "configs/grid_pymupdf4llm_md_recursive.yaml",
+  "configs/grid_docling_md_fixed.yaml",
+  "configs/grid_docling_md_recursive.yaml"
+)) { python -m rag_lab.ingest.run_ingest --config $c }
 
 # 5. Быстрые юнит-тесты
 pytest -v tests/test_ingest.py

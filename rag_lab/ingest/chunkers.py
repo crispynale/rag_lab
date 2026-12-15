@@ -2,13 +2,13 @@
 
 Supports:
   - fixed: N-token sliding window with M-token overlap (default 400/60)
-  - recursive: respects heading_path and paragraphs up to N tokens with M overlap
-  - parent_child: parent chunks (~600 tokens) + child chunks (~150 tokens) linked by parent_id
+  - recursive: respects heading_path and paragraphs up to N tokens with M overlap;
+               short headings (<20 tokens) attach to the next block instead of
+               creating standalone tiny chunks.
+  - parent_child: parent chunks (~600 tokens) + child chunks (~150 tokens) linked by parent_id.
 
-Table integrity:
-  Tables are never cut mid-row. If a table fits within max_tokens, it is kept
-  whole in one chunk; otherwise it is split by rows with the Markdown table
-  header + separator repeated at the top of every chunk.
+Supports both PDF (page_start/page_end ints) and DOCX (page_start/page_end=None,
+with section_index and paragraph_range).
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 
 TOKENIZER_NAME = "intfloat/multilingual-e5-small"
+SHORT_HEADING_MAX_TOKENS = 20
 
 
 @lru_cache(maxsize=1)
@@ -25,7 +26,6 @@ def get_tokenizer():
     from transformers import AutoTokenizer  # type: ignore
 
     tok = AutoTokenizer.from_pretrained(TOKENIZER_NAME)
-    # Suppress max-length warning when tokenizing long documents before splitting
     tok.model_max_length = 10_000_000
     return tok
 
@@ -72,7 +72,6 @@ def split_table_to_chunks(
     if len(lines) <= 2:
         return [table_text]
 
-    # Detect Markdown header + separator
     has_md_sep = bool(re.match(r"^\s*\|[\s:\-\|]+\|\s*$", lines[1]))
     if has_md_sep:
         header_lines = lines[:2]
@@ -135,6 +134,20 @@ def _tail_overlap_text(text: str, overlap: int, counter: TokenCounter) -> str:
     return counter.decode(ids[-overlap:])
 
 
+def _page_bounds(pages: List[Optional[int]]) -> Tuple[Optional[int], Optional[int]]:
+    valid = [p for p in pages if p is not None]
+    if not valid:
+        return None, None
+    return min(valid), max(valid)
+
+
+def _para_range(p_indices: List[Optional[int]]) -> Optional[List[int]]:
+    valid = [p for p in p_indices if p is not None]
+    if not valid:
+        return None
+    return [min(valid), max(valid)]
+
+
 def _chunk_fixed(
     blocks: List[Dict[str, Any]],
     max_tokens: int,
@@ -143,21 +156,25 @@ def _chunk_fixed(
 ) -> List[Dict[str, Any]]:
     """Fixed token window over non-table blocks; tables stay intact or split by rows."""
     chunks: List[Dict[str, Any]] = []
-    text_buf: List[Tuple[int, str, List[str]]] = []  # (page, text, heading_path)
+    # Each entry: (page, text, heading_path, section_index, paragraph_index)
+    text_buf: List[Tuple[Optional[int], str, List[str], Optional[int], Optional[int]]] = []
 
     def flush_text_buf() -> None:
         if not text_buf:
             return
-        # Map each token span back to page numbers
         token_ids: List[int] = []
-        token_pages: List[int] = []
+        token_pages: List[Optional[int]] = []
+        token_pidx: List[Optional[int]] = []
+        token_sidx: List[Optional[int]] = []
         first_heading = text_buf[0][2]
 
-        for idx, (page, txt, _) in enumerate(text_buf):
+        for idx, (page, txt, _, sidx, pidx) in enumerate(text_buf):
             piece = txt if idx == 0 else "\n\n" + txt
             ids = counter.encode(piece)
             token_ids.extend(ids)
             token_pages.extend([page] * len(ids))
+            token_pidx.extend([pidx] * len(ids))
+            token_sidx.extend([sidx] * len(ids))
 
         text_buf.clear()
         if not token_ids:
@@ -167,15 +184,20 @@ def _chunk_fixed(
         for start in range(0, len(token_ids), step):
             end = min(len(token_ids), start + max_tokens)
             win_ids = token_ids[start:end]
-            win_pages = token_pages[start:end]
+            p_start, p_end = _page_bounds(token_pages[start:end])
+            prange = _para_range(token_pidx[start:end])
+            valid_secs = [s for s in token_sidx[start:end] if s is not None]
+            s_idx = valid_secs[0] if valid_secs else None
             decoded = counter.decode(win_ids)
             if decoded:
                 chunks.append(
                     {
                         "text": decoded,
                         "n_tokens": counter.count(decoded),
-                        "page_start": min(win_pages),
-                        "page_end": max(win_pages),
+                        "page_start": p_start,
+                        "page_end": p_end,
+                        "section_index": s_idx,
+                        "paragraph_range": prange,
                         "heading_path": first_heading,
                         "block_type": "paragraph",
                     }
@@ -188,8 +210,10 @@ def _chunk_fixed(
         txt = (b.get("text") or "").strip()
         if not txt:
             continue
-        page = int(b.get("page", 1))
+        page = b.get("page")
         hpath = list(b.get("heading_path") or [])
+        sidx = b.get("section_index")
+        pidx = b.get("paragraph_index")
 
         if btype == "table":
             flush_text_buf()
@@ -200,12 +224,14 @@ def _chunk_fixed(
                         "n_tokens": counter.count(tchunk),
                         "page_start": page,
                         "page_end": page,
+                        "section_index": sidx,
+                        "paragraph_range": [pidx, pidx] if pidx is not None else None,
                         "heading_path": hpath,
                         "block_type": "table",
                     }
                 )
         else:
-            text_buf.append((page, txt, hpath))
+            text_buf.append((page, txt, hpath, sidx, pidx))
 
     flush_text_buf()
     return chunks
@@ -217,48 +243,85 @@ def _chunk_recursive(
     overlap: int,
     counter: TokenCounter,
 ) -> List[Dict[str, Any]]:
-    """Structure-aware chunker: respects heading_path, paragraphs, and table boundaries."""
+    """Structure-aware chunker: respects heading_path, paragraphs, and table boundaries.
+
+    Short headings (< 20 tokens) are buffered and attached to the next content block
+    rather than emitted as tiny standalone chunks.
+    """
     chunks: List[Dict[str, Any]] = []
     cur_parts: List[str] = []
-    cur_pages: List[int] = []
+    cur_pages: List[Optional[int]] = []
+    cur_pidx: List[Optional[int]] = []
+    cur_sidx: Optional[int] = None
     cur_heading: List[str] = []
 
+    # Buffer for short headings (<20 tokens) waiting to attach to next block
+    pending_headings: List[Tuple[str, Optional[int], Optional[int], Optional[int], List[str]]] = []
+
     def emit_current(carry_overlap: bool = False) -> None:
-        nonlocal cur_parts, cur_pages
+        nonlocal cur_parts, cur_pages, cur_pidx
         if not cur_parts:
             return
         joined = "\n\n".join(cur_parts).strip()
         if joined:
-            n_tok = counter.count(joined)
+            p_start, p_end = _page_bounds(cur_pages)
+            prange = _para_range(cur_pidx)
             chunks.append(
                 {
                     "text": joined,
-                    "n_tokens": n_tok,
-                    "page_start": min(cur_pages),
-                    "page_end": max(cur_pages),
+                    "n_tokens": counter.count(joined),
+                    "page_start": p_start,
+                    "page_end": p_end,
+                    "section_index": cur_sidx,
+                    "paragraph_range": prange,
                     "heading_path": list(cur_heading),
                     "block_type": "paragraph",
                 }
             )
             if carry_overlap and overlap > 0:
                 ov = _tail_overlap_text(joined, overlap, counter)
-                last_p = cur_pages[-1]
+                last_p = cur_pages[-1] if cur_pages else None
+                last_pi = cur_pidx[-1] if cur_pidx else None
                 cur_parts = [ov] if ov else []
                 cur_pages = [last_p] if ov else []
+                cur_pidx = [last_pi] if ov else []
                 return
         cur_parts = []
         cur_pages = []
+        cur_pidx = []
 
-    def add_unit(unit_text: str, page: int, hpath: List[str]) -> None:
-        nonlocal cur_heading
+    def consume_pending_prefix() -> Tuple[str, List[Optional[int]], List[Optional[int]]]:
+        if not pending_headings:
+            return "", [], []
+        texts = [h[0] for h in pending_headings]
+        pgs = [h[1] for h in pending_headings]
+        pis = [h[2] for h in pending_headings]
+        pending_headings.clear()
+        return "\n".join(texts), pgs, pis
+
+    def add_unit(
+        unit_text: str,
+        page: Optional[int],
+        pidx: Optional[int],
+        sidx: Optional[int],
+        hpath: List[str],
+    ) -> None:
+        nonlocal cur_heading, cur_sidx
+        prefix, p_pgs, p_pis = consume_pending_prefix()
+        if prefix:
+            unit_text = f"{prefix}\n\n{unit_text}"
+
         if hpath != cur_heading and cur_parts:
             emit_current(carry_overlap=False)
         cur_heading = list(hpath)
+        if sidx is not None:
+            cur_sidx = sidx
 
         candidate = "\n\n".join(cur_parts + [unit_text]).strip()
         if counter.count(candidate) <= max_tokens:
             cur_parts.append(unit_text)
-            cur_pages.append(page)
+            cur_pages.extend(p_pgs + [page])
+            cur_pidx.extend(p_pis + [pidx])
             return
 
         if cur_parts:
@@ -266,31 +329,36 @@ def _chunk_recursive(
             candidate_after = "\n\n".join(cur_parts + [unit_text]).strip()
             if counter.count(candidate_after) <= max_tokens:
                 cur_parts.append(unit_text)
-                cur_pages.append(page)
+                cur_pages.extend(p_pgs + [page])
+                cur_pidx.extend(p_pis + [pidx])
                 return
-            # Overlap + unit still exceeds max_tokens: drop overlap and try unit alone
             cur_parts.clear()
             cur_pages.clear()
+            cur_pidx.clear()
 
         if counter.count(unit_text) <= max_tokens:
             cur_parts.append(unit_text)
-            cur_pages.append(page)
+            cur_pages.extend(p_pgs + [page])
+            cur_pidx.extend(p_pis + [pidx])
             return
 
-        # Unit itself exceeds max_tokens: split by sentences, then fixed tokens
+        # Unit exceeds max_tokens: split by sentences, then fixed tokens
         for sent in _split_sentences(unit_text):
             if counter.count(sent) <= max_tokens:
                 cand_s = "\n\n".join(cur_parts + [sent]).strip()
                 if counter.count(cand_s) <= max_tokens:
                     cur_parts.append(sent)
                     cur_pages.append(page)
+                    cur_pidx.append(pidx)
                 else:
                     emit_current(carry_overlap=True)
                     if counter.count("\n\n".join(cur_parts + [sent]).strip()) > max_tokens:
                         cur_parts.clear()
                         cur_pages.clear()
+                        cur_pidx.clear()
                     cur_parts.append(sent)
                     cur_pages.append(page)
+                    cur_pidx.append(pidx)
             else:
                 emit_current(carry_overlap=False)
                 for sub in _split_long_text_fixed(sent, max_tokens, overlap, counter):
@@ -300,6 +368,8 @@ def _chunk_recursive(
                             "n_tokens": counter.count(sub),
                             "page_start": page,
                             "page_end": page,
+                            "section_index": sidx,
+                            "paragraph_range": [pidx, pidx] if pidx is not None else None,
                             "heading_path": list(hpath),
                             "block_type": "paragraph",
                         }
@@ -310,29 +380,56 @@ def _chunk_recursive(
         txt = (b.get("text") or "").strip()
         if not txt:
             continue
-        page = int(b.get("page", 1))
+        page = b.get("page")
         hpath = list(b.get("heading_path") or [])
+        sidx = b.get("section_index")
+        pidx = b.get("paragraph_index")
 
         if btype == "table":
             emit_current(carry_overlap=False)
-            for tchunk in split_table_to_chunks(txt, max_tokens, counter):
+            prefix, p_pgs, p_pis = consume_pending_prefix()
+            tchunks = split_table_to_chunks(txt, max_tokens, counter)
+            for idx_t, tchunk in enumerate(tchunks):
+                full_t = tchunk
+                if idx_t == 0 and prefix and counter.count(f"{prefix}\n\n{tchunk}") <= max_tokens:
+                    full_t = f"{prefix}\n\n{tchunk}"
+                p_start, p_end = _page_bounds((p_pgs if idx_t == 0 else []) + [page])
+                prange = _para_range((p_pis if idx_t == 0 else []) + [pidx])
                 chunks.append(
                     {
-                        "text": tchunk,
-                        "n_tokens": counter.count(tchunk),
-                        "page_start": page,
-                        "page_end": page,
+                        "text": full_t,
+                        "n_tokens": counter.count(full_t),
+                        "page_start": p_start,
+                        "page_end": p_end,
+                        "section_index": sidx,
+                        "paragraph_range": prange,
                         "heading_path": hpath,
                         "block_type": "table",
                     }
                 )
         elif btype == "heading":
             emit_current(carry_overlap=False)
-            cur_heading = list(hpath)
-            cur_parts.append(txt)
-            cur_pages.append(page)
+            if counter.count(txt) < SHORT_HEADING_MAX_TOKENS:
+                pending_headings.append((txt, page, pidx, sidx, hpath))
+            else:
+                add_unit(txt, page, pidx, sidx, hpath)
         else:
-            add_unit(txt, page, hpath)
+            add_unit(txt, page, pidx, sidx, hpath)
+
+    # If trailing short headings remained at EOF with no following block, append to last chunk if it fits
+    if pending_headings:
+        prefix, p_pgs, p_pis = consume_pending_prefix()
+        if cur_parts and counter.count("\n\n".join(cur_parts + [prefix])) <= max_tokens:
+            cur_parts.append(prefix)
+            cur_pages.extend(p_pgs)
+            cur_pidx.extend(p_pis)
+        elif chunks and chunks[-1]["block_type"] != "table" and counter.count(chunks[-1]["text"] + "\n\n" + prefix) <= max_tokens:
+            chunks[-1]["text"] = chunks[-1]["text"] + "\n\n" + prefix
+            chunks[-1]["n_tokens"] = counter.count(chunks[-1]["text"])
+        else:
+            cur_parts.append(prefix)
+            cur_pages.extend(p_pgs)
+            cur_pidx.extend(p_pis)
 
     emit_current(carry_overlap=False)
     return chunks
@@ -367,6 +464,8 @@ def _chunk_parent_child(
                     "text": parent["text"],
                     "block_type": "paragraph",
                     "heading_path": parent["heading_path"],
+                    "section_index": parent.get("section_index"),
+                    "paragraph_index": parent["paragraph_range"][0] if parent.get("paragraph_range") else None,
                 }
             ]
             child_objs = _chunk_recursive(child_blocks, child_tokens, child_overlap, counter)
@@ -381,6 +480,8 @@ def _chunk_parent_child(
                     "n_tokens": counter.count(ctext),
                     "page_start": parent["page_start"],
                     "page_end": parent["page_end"],
+                    "section_index": parent.get("section_index"),
+                    "paragraph_range": parent.get("paragraph_range"),
                     "heading_path": parent["heading_path"],
                     "block_type": parent["block_type"],
                 }
