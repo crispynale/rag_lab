@@ -32,7 +32,7 @@ class BM25Index:
 
         corpus = [
             tokenize_text(
-                c["text"],
+                c.get("index_text") or c["text"],
                 mode=tokenization,
                 stopwords_ru=stopwords_ru,
                 stopwords_en=stopwords_en,

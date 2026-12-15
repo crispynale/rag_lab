@@ -211,7 +211,7 @@ def test_all_generated_chunks_respect_max_tokens_hard():
     chunks_root = Path(__file__).resolve().parent.parent / "data" / "chunks"
     if not chunks_root.exists():
         return
-    for run_dir in chunks_root.glob("grid_*"):
+    for run_dir in list(chunks_root.glob("grid_*")) + list(chunks_root.glob("c22_*")):
         jsonl_file = run_dir / "chunks.jsonl"
         meta_file = run_dir / "run_meta.json"
         if not jsonl_file.exists():
@@ -228,6 +228,31 @@ def test_all_generated_chunks_respect_max_tokens_hard():
                 assert rec["n_tokens"] <= limit, (
                     f"{run_dir.name}/{rec['chunk_id']} exceeded hard limit: {rec['n_tokens']} > {limit}"
                 )
+                if rec.get("n_tokens_index") is not None:
+                    assert rec["n_tokens_index"] <= limit, (
+                        f"{run_dir.name}/{rec['chunk_id']} index_text exceeded hard limit: "
+                        f"{rec['n_tokens_index']} > {limit}"
+                    )
+
+
+def test_prepend_doc_title_keeps_text_and_respects_limit():
+    """prepend_doc_title creates index_text with doc metadata, leaves text untouched, and respects max_tokens_hard."""
+    from rag_lab.ingest.run_ingest import _apply_prepend_title
+
+    counter = WordKeepingCounter()
+    orig_text = " ".join(f"word{i}" for i in range(40))
+    ch = {"chunk_id": "c0", "doc_id": "d1", "text": orig_text, "heading_path": ["Раздел 1", "Подраздел 1.1"]}
+    idx_txt, n_tok = _apply_prepend_title(
+        ch,
+        doc_title="Академическая политика AITU",
+        source_org="Astana IT University",
+        max_tokens_hard=80,
+        counter=counter,
+    )
+    assert ch["text"] == orig_text
+    assert idx_txt.endswith(orig_text)
+    assert "Astana IT University" in idx_txt
+    assert n_tok <= 80
 
 
 def test_chunks_jsonl_schema_allows_null_pages():

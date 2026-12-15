@@ -139,3 +139,47 @@ def test_no_api_key_in_secrets_or_configs():
             continue
         txt = p.read_text(encoding="utf-8", errors="ignore")
         assert not key_pattern.search(txt), f"Potential API key leaked in {p}"
+
+
+def test_prepend_doc_title_used_by_indexes_not_evidence_matching(tmp_path: Path):
+    """BM25 & Dense index `index_text` when present, while evidence matching uses `text`."""
+    from rag_lab.retrieval.bm25_index import BM25Index
+
+    orig_text = "Обучающийся формирует индивидуальный учебный план самостоятельно с помощью эдвайзера."
+    idx_txt = "Документ: Академическая политика | Организация: Astana IT University | Раздел: Учебный процесс\n" + orig_text
+
+    # BM25 finds the chunk by an organization term that ONLY appears in index_text
+    chunks = [
+        {"chunk_id": "c0", "doc_id": "aitu_ap", "text": orig_text, "index_text": idx_txt},
+        {"chunk_id": "c1", "doc_id": "other", "text": "Совсем другой документ без упоминаний.", "index_text": "Документ: Другой\nСовсем другой документ без упоминаний."},
+    ]
+    bm = BM25Index(chunks, tokenization="stem")
+    hits, _ = bm.search("Astana University политика", top_k=2)
+    assert hits[0][0] == 0
+
+    # DenseIndex encodes index_text (not only text)
+    seen_passages: List[str] = []
+
+    class CaptureEncoder:
+        def encode(self, texts: List[str], **kwargs):
+            seen_passages.extend(texts)
+            arr = np.ones((len(texts), 4), dtype=np.float32)
+            return arr / np.linalg.norm(arr, axis=1, keepdims=True)
+
+    DenseIndex(chunks, run_id="prepend_test", index_root=tmp_path, encoder=CaptureEncoder())
+    assert any("Astana IT University" in p for p in seen_passages)
+
+    # Evidence matching still checks chunk["text"], NOT index_text
+    assert chunk_matches_evidence(chunks[0], {"doc_id": "aitu_ap", "quote": "индивидуальный учебный план"}) is True
+    assert chunk_matches_evidence(chunks[0], {"doc_id": "aitu_ap", "quote": "Astana IT University"}) is False
+
+
+def test_missing_doc_id_guard_raises():
+    """assert_all_goldset_docs_present raises ValueError if any goldset doc_id is absent."""
+    import pytest
+    from rag_lab.eval.evaluate import assert_all_goldset_docs_present
+
+    questions = [{"q_id": "q1", "evidence": [{"doc_id": "missing_doc", "quote": "abc"}]}]
+    chunks = [{"chunk_id": "c0", "doc_id": "present_doc", "text": "abc"}]
+    with pytest.raises(ValueError, match="missing_doc"):
+        assert_all_goldset_docs_present(questions, chunks, ingest_run_id="test_ingest")

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import os
 import random
@@ -38,17 +39,23 @@ from rag_lab.ingest.parsers import parse_document
 from rag_lab.secrets import get_openai_key_with_source
 
 EVAL_DIR = ROOT / "eval"
-PROMPT_VERSION = "v1.0"
+PROMPT_VERSION = "v1.1"
+
+PAGE1_TABLE_META_RE = re.compile(
+    r"(?:edition|редакц\w*|верси\w*|утвержден\w*|протокол\w*)",
+    re.IGNORECASE,
+)
 
 SYSTEM_PROMPT = """You are a careful corporate QA benchmark author creating evaluation questions for an internal organizational RAG system.
 Return ONLY valid JSON matching the requested schema, with no markdown fences and no extra text.
 
-Strict rules:
-1. Formulate natural questions that an employee/student of the organization would actually ask, with an unambiguous answer grounded in the provided passage(s).
-2. DO NOT copy verbatim phrases longer than 3 words from the passage into the question; paraphrase naturally so simple keyword matching is not enough.
-3. short_answer must follow strictly from the passage(s); never add outside knowledge.
-4. evidence_quote must be an EXACT verbatim substring from the passage (<= 30 words) containing the answer.
-5. Follow the requested question language and question_type strictly."""
+Strict rules (v1.1):
+1. Self-contained question: EVERY question MUST explicitly name the organization or specific document/policy type (e.g. "в AITU", "в антикоррупционной политике КМГ", "по правилам оценивания магистерских диссертаций AITU", "under KazNMU Code of Academic Integrity"), so that across a corpus of 22 documents from different organizations it unambiguously points to a single source.
+2. Paraphrasing: DO NOT copy verbatim phrases longer than 3 consecutive words from the passage into the question; paraphrase naturally so simple keyword matching is not enough.
+3. No boilerplate/metadata questions: NEVER ask about document administrative details — edition/revision number, document code/index, approval dates or minutes/protocol numbers, table of contents, title page, headers/footers, or reference lists. Exception: only if such a date or number is a substantive regulatory norm discussed in the body text.
+4. Grounding: short_answer must follow strictly from the passage(s); never add outside knowledge.
+5. Verbatim evidence: evidence_quote must be an EXACT verbatim substring from the passage (<= 30 words) containing the answer.
+6. Follow the requested question language and question_type strictly."""
 
 
 def _git_commit() -> str:
@@ -172,6 +179,10 @@ def extract_corpus_passages(cfg: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], 
         row = doc_meta[doc_id]
         lang = (row.get("language") or "ru").strip()
         fmt = (row.get("format") or "pdf").strip().lower()
+        doc_title = (row.get("title") or doc_id).strip()
+        source_org = (row.get("source_org") or "").strip()
+        doc_type = (row.get("doc_type") or "").strip()
+        parallel_group = (row.get("parallel_group") or "").strip()
 
         if max_sz == min_sz:
             quota = (min_p + max_p) // 2
@@ -188,12 +199,21 @@ def extract_corpus_passages(cfg: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], 
             b = blocks[i]
             if b.get("block_type") == "table":
                 t_tok = counter.count(b["text"])
-                if 30 <= t_tok <= 460 and not _is_toc_or_noise(b["text"], b.get("page")):
+                is_p1_meta_table = (b.get("page") == 1) and bool(PAGE1_TABLE_META_RE.search(b["text"]))
+                if (
+                    30 <= t_tok <= 460
+                    and not is_p1_meta_table
+                    and not _is_toc_or_noise(b["text"], b.get("page"))
+                ):
                     ctx_before = blocks[i - 1]["text"] if i > 0 else ""
                     ctx_after = blocks[i + 1]["text"] if i + 1 < len(blocks) else ""
                     table_candidates.append({
                         "passage_id": f"{doc_id}__tbl_{len(table_candidates):03d}",
                         "doc_id": doc_id,
+                        "doc_title": doc_title,
+                        "source_org": source_org,
+                        "doc_type": doc_type,
+                        "parallel_group": parallel_group,
                         "language": lang,
                         "format": fmt,
                         "is_table": True,
@@ -241,6 +261,10 @@ def extract_corpus_passages(cfg: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], 
                     text_candidates.append({
                         "passage_id": f"{doc_id}__p_{len(text_candidates):03d}",
                         "doc_id": doc_id,
+                        "doc_title": doc_title,
+                        "source_org": source_org,
+                        "doc_type": doc_type,
+                        "parallel_group": parallel_group,
                         "language": lang,
                         "format": fmt,
                         "is_table": False,
@@ -280,11 +304,19 @@ def _build_user_prompt(
     passage_b: Optional[Dict[str, Any]] = None,
 ) -> str:
     lang_label = "Russian" if target_lang == "ru" else "English"
+    doc_hdr = (
+        f"Document title: {passage_a.get('doc_title') or passage_a['doc_id']}\n"
+        f"Organization: {passage_a.get('source_org') or 'unknown'}\n"
+        f"Document type: {passage_a.get('doc_type') or 'document'}\n"
+        f"IMPORTANT: Explicitly mention the organization or document name/type in the question so it is self-contained across a multi-organization corpus, without copying >3 consecutive words from the passage."
+    )
 
     if qtype == "multi_section" and passage_b is not None:
         return (
-            f"Generate ONE {lang_label} question of type `multi_section` whose answer REQUIRES combining "
-            f"facts from BOTH Passage A and Passage B of the same document.\n"
+            f"{doc_hdr}\n\n"
+            f"Generate ONE self-contained {lang_label} question of type `multi_section` whose answer REQUIRES combining "
+            f"substantive facts from BOTH Passage A and Passage B (from different sections of the same document).\n"
+            f"Do NOT ask about document codes, editions, approval dates, or title-page metadata.\n"
             f"Return JSON: {{\"question\": str, \"short_answer\": str, \"evidence_quote_1\": str, \"evidence_quote_2\": str, \"question_type\": \"multi_section\"}}\n"
             f"Each evidence_quote must be a verbatim substring (<=30 words) from its respective passage.\n\n"
             f"--- PASSAGE A ---\n{passage_a['text']}\n\n"
@@ -292,22 +324,43 @@ def _build_user_prompt(
         )
 
     if qtype == "unanswerable":
+        neigh = "\n".join(
+            x for x in [passage_a.get("context_before", ""), passage_a.get("context_after", "")] if x
+        ).strip()
+        neigh_note = (
+            f"\n--- NEIGHBORING PARAGRAPHS (DO NOT ask about topics directly answered here either) ---\n{neigh[:800]}\n"
+            if neigh
+            else ""
+        )
         return (
-            f"Generate ONE plausible {lang_label} question on the topic of this passage whose answer is NOT present in the passage.\n"
+            f"{doc_hdr}\n\n"
+            f"Generate ONE plausible, self-contained {lang_label} question on the substantive topic of this document "
+            f"whose answer is NOT present in the passage AND NOT directly mentioned in the neighboring paragraphs of this document.\n"
+            f"Do NOT ask about document metadata/editions.\n"
             f"Return JSON: {{\"question\": str, \"short_answer\": \"\", \"evidence_quote\": \"\", \"question_type\": \"unanswerable\"}}\n\n"
-            f"--- PASSAGE ---\n{passage_a['text']}"
+            f"--- PASSAGE ---\n{passage_a['text']}{neigh_note}"
+        )
+
+    parallel_note = ""
+    if qtype == "cross_lingual" and passage_a.get("parallel_group"):
+        parallel_note = (
+            "NOTE: This document has a parallel translation in the other language in our corpus. "
+            "Formulate a nuanced question requiring specific detail/phrasing from this passage rather than a trivial keyword lookup; "
+            "the evidence_quote must still be verbatim from THIS passage in its original language.\n"
         )
 
     type_hints = {
-        "factoid": "a specific factual detail (date, number, role, requirement, responsibility)",
+        "factoid": "a specific substantive factual detail (norm, threshold, role, requirement, responsibility — NOT administrative metadata)",
         "procedural": "conditions, steps, or procedure to follow",
         "definition": "the definition or meaning of a term introduced in the passage",
-        "table_lookup": "a specific value, criterion, or relationship from the Markdown table",
-        "cross_lingual": f"a factual or procedural question written strictly in {lang_label} (different from the passage language)",
+        "table_lookup": "a specific substantive value, criterion, metric, or relationship from the Markdown table (NOT title-page/edition/approval metadata)",
+        "cross_lingual": f"a substantive factual or procedural question written strictly in {lang_label} (different from the passage language)",
     }
     hint = type_hints.get(qtype, "a clear factual question")
     return (
-        f"Generate ONE natural question in {lang_label} of type `{qtype}` asking about {hint}.\n"
+        f"{doc_hdr}\n\n"
+        f"{parallel_note}"
+        f"Generate ONE self-contained, natural question in {lang_label} of type `{qtype}` asking about {hint}.\n"
         f"Return JSON: {{\"question\": str, \"short_answer\": str, \"evidence_quote\": str, \"question_type\": \"{qtype}\"}}\n"
         f"Remember: evidence_quote must be an EXACT verbatim substring (<=30 words) from the passage (in the passage's original language), "
         f"and the question must paraphrase rather than copy >3 consecutive words.\n\n"
@@ -360,14 +413,34 @@ def _schedule_tasks(
     rng.shuffle(table_ps)
 
     if pilot_n is not None:
-        # Pilot: 1 factoid, 1 procedural, 1 table_lookup, 1 cross_lingual, 1 unanswerable
+        # Pilot: cover all 7 question types (plus extra factoid when pilot_n >= 8)
+        by_doc_p: Dict[str, List[Dict[str, Any]]] = {}
+        for p in text_ps:
+            by_doc_p.setdefault(p["doc_id"], []).append(p)
+        ms_pair: Optional[Tuple[Dict[str, Any], Dict[str, Any]]] = None
+        for plist in by_doc_p.values():
+            if len(plist) >= 4:
+                ms_pair = (plist[0], plist[-1])
+                break
+
         tasks: List[Tuple[str, Dict[str, Any], Optional[Dict[str, Any]]]] = []
-        pilot_types = ["factoid", "procedural", "table_lookup", "cross_lingual", "unanswerable"][:pilot_n]
+        pilot_types = [
+            "factoid",
+            "procedural",
+            "definition",
+            "table_lookup",
+            "multi_section",
+            "cross_lingual",
+            "unanswerable",
+            "factoid",
+        ][:pilot_n]
         ti, tbi = 0, 0
         for qt in pilot_types:
             if qt == "table_lookup" and tbi < len(table_ps):
                 tasks.append((qt, table_ps[tbi], None))
                 tbi += 1
+            elif qt == "multi_section" and ms_pair is not None:
+                tasks.append((qt, ms_pair[0], ms_pair[1]))
             elif ti < len(text_ps):
                 tasks.append((qt, text_ps[ti], None))
                 ti += 1
@@ -553,6 +626,23 @@ def main() -> int:
             rec["manual_check_note"] = "Проверить вручную на отсутствие ответа в других документах корпуса"
         records.append(rec)
 
+    # Assign deterministic stratified split (dev / test) by (question_type, language) using hash(seed, q_id)
+    seed_val = int(cfg.get("seed", 42))
+    dev_ratio = float(cfg.get("dev_ratio", 0.30))
+    strata: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+    for r in records:
+        key = (r["question_type"], r["language"])
+        strata.setdefault(key, []).append(r)
+    for group in strata.values():
+        group.sort(
+            key=lambda x: hashlib.sha256(f"{seed_val}:{x['q_id']}".encode("utf-8")).hexdigest()
+        )
+        n_dev = round(len(group) * dev_ratio)
+        if len(group) >= 2 and n_dev == 0 and dev_ratio > 0:
+            n_dev = 1
+        for i_g, item in enumerate(group):
+            item["split"] = "dev" if i_g < n_dev else "test"
+
     out_prefix = "goldset_pilot" if args.pilot else "goldset_draft"
     jsonl_path = EVAL_DIR / f"{out_prefix}.jsonl"
     with jsonl_path.open("w", encoding="utf-8") as f:
@@ -584,6 +674,7 @@ def main() -> int:
     by_doc = Counter(r["evidence"][0]["doc_id"] if r["evidence"] else r["source_passage_id"].split("__")[0] for r in records)
     by_type = Counter(r["question_type"] for r in records)
     by_lang = Counter(r["language"] for r in records)
+    by_split = Counter(r.get("split", "test") for r in records)
     ov_high = sum(1 for r in records if r["overlap_high"])
 
     stats_lines = [
@@ -591,6 +682,7 @@ def main() -> int:
         "",
         f"- **Модель:** `{model}` | **Seed:** `{cfg.get('seed', 42)}` | **Prompt:** `{meta['prompt_version']}`",
         f"- **Сгенерировано (прошли проверку цитаты):** {len(records)} | **Отброшено:** {len(rejected)}",
+        f"- **Разбиение (`split`):** dev={by_split.get('dev', 0)}, test={by_split.get('test', 0)}",
         f"- **Доля `overlap_high=true`:** {ov_high}/{len(records)} ({(ov_high / len(records) * 100):.1f}%)" if records else "- **overlap_high:** 0",
         f"- **Токены API:** input={total_in_tok}, output={total_out_tok} | **Оценка стоимости:** ~${est_cost:.4f}",
         "",

@@ -8,8 +8,12 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import csv
+import hashlib
+import html as html_lib
 import json
 import re
+from collections import Counter
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -18,11 +22,29 @@ from urllib.parse import parse_qs, urlparse
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 EVAL_DIR = ROOT / "eval"
+MANIFEST_PATH = ROOT / "corpus" / "manifest.csv"
 HTML_PATH = Path(__file__).resolve().parent / "index.html"
 DRAFT_PATH = EVAL_DIR / "goldset_draft.jsonl"
+REVIEW_STATE_PATH = EVAL_DIR / "goldset_review_state.jsonl"
 REVIEWED_PATH = EVAL_DIR / "goldset_reviewed.jsonl"
+REVIEWED_META_PATH = EVAL_DIR / "goldset_reviewed_meta.json"
+REVIEWED_STATS_PATH = EVAL_DIR / "goldset_reviewed_stats.md"
 PASSAGES_PATH = EVAL_DIR / "passages_index.jsonl"
 SEARCH_INDEX_PATH = EVAL_DIR / "corpus_search_index.jsonl"
+
+REJECTION_REASONS = [
+    "неоднозначный",
+    "ответа нет в тексте",
+    "слишком общий",
+    "скопирован дословно",
+    "титульный лист или реквизиты",
+    "недостаточно контекста (не указан документ)",
+    "другое",
+]
+
+
+def _norm_ws_lower(s: str) -> str:
+    return re.sub(r"\s+", " ", (s or "").strip().lower())
 
 
 def _load_jsonl(path: Path) -> List[Dict[str, Any]]:
@@ -36,13 +58,31 @@ def _load_jsonl(path: Path) -> List[Dict[str, Any]]:
     return out
 
 
+def _load_manifest_titles() -> Dict[str, Dict[str, str]]:
+    out: Dict[str, Dict[str, str]] = {}
+    if not MANIFEST_PATH.exists():
+        return out
+    with MANIFEST_PATH.open("r", encoding="utf-8-sig", newline="") as f:
+        for row in csv.DictReader(f):
+            did = (row.get("doc_id") or "").strip()
+            if did:
+                out[did] = {
+                    "title": (row.get("title") or did).strip(),
+                    "source_org": (row.get("source_org") or "").strip(),
+                    "language": (row.get("language") or "").strip(),
+                }
+    return out
+
+
 class ReviewState:
     def __init__(self) -> None:
         self.drafts = _load_jsonl(DRAFT_PATH)
         self.passages = {p["passage_id"]: p for p in _load_jsonl(PASSAGES_PATH)}
         self.search_units = _load_jsonl(SEARCH_INDEX_PATH)
+        self.doc_meta = _load_manifest_titles()
         self.reviewed: Dict[str, Dict[str, Any]] = {}
-        for rec in _load_jsonl(REVIEWED_PATH):
+        state_src = REVIEW_STATE_PATH if REVIEW_STATE_PATH.exists() else REVIEWED_PATH
+        for rec in _load_jsonl(state_src):
             if rec.get("q_id"):
                 self.reviewed[rec["q_id"]] = rec
 
@@ -53,51 +93,200 @@ class ReviewState:
             item = dict(self.reviewed.get(qid, d))
             p1 = self.passages.get(d.get("source_passage_id", ""))
             p2 = self.passages.get(d.get("source_passage_id_2", "")) if d.get("source_passage_id_2") else None
+            doc_id = (
+                item["evidence"][0]["doc_id"]
+                if item.get("evidence")
+                else (p1["doc_id"] if p1 else d.get("source_passage_id", "").split("__")[0])
+            )
+            meta = self.doc_meta.get(doc_id, {})
+            item["_doc_id"] = doc_id
+            item["_doc_title"] = meta.get("title", doc_id)
+            item["_source_org"] = meta.get("source_org", "")
             item["_context_1"] = p1
             item["_context_2"] = p2
             items.append(item)
         return items
 
+    def validate_edit(self, payload: Dict[str, Any], base: Dict[str, Any]) -> str | None:
+        if payload.get("review_status") != "edited":
+            return None
+        answerable = payload.get("answerable", base.get("answerable", True))
+        if not answerable:
+            return None
+        ev = payload.get("evidence")
+        if not ev:
+            return "Для answerable-вопроса нужна хотя бы одна цитата (evidence_quote)."
+        p1 = self.passages.get(base.get("source_passage_id", ""))
+        p2 = self.passages.get(base.get("source_passage_id_2", "")) if base.get("source_passage_id_2") else None
+        for idx, e in enumerate(ev):
+            q = (e.get("quote") or "").strip()
+            if not q:
+                return f"Цитата #{idx + 1} не может быть пустой."
+            target_p = p1 if idx == 0 else (p2 or p1)
+            if target_p:
+                haystack = _norm_ws_lower(target_p.get("text", ""))
+                if _norm_ws_lower(q) not in haystack:
+                    return (
+                        f"Цитата #{idx + 1} не найдена как дословная подстрока исходного отрывка "
+                        "(после нормализации пробелов и регистра). Сохранение заблокировано."
+                    )
+        return None
+
     def save_review(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         qid = payload["q_id"]
         base = next((d for d in self.drafts if d["q_id"] == qid), {})
+        err = self.validate_edit(payload, base)
+        if err:
+            raise ValueError(err)
         updated = {**base, **self.reviewed.get(qid, {}), **payload}
-        updated.pop("_context_1", None)
-        updated.pop("_context_2", None)
+        for k in ("_context_1", "_context_2", "_doc_id", "_doc_title", "_source_org"):
+            updated.pop(k, None)
         updated["reviewed_at"] = datetime.now(timezone.utc).isoformat()
         self.reviewed[qid] = updated
 
         EVAL_DIR.mkdir(parents=True, exist_ok=True)
-        with REVIEWED_PATH.open("w", encoding="utf-8") as f:
+        with REVIEW_STATE_PATH.open("w", encoding="utf-8") as f:
             for q in self.drafts:
                 if q["q_id"] in self.reviewed:
                     f.write(json.dumps(self.reviewed[q["q_id"]], ensure_ascii=False) + "\n")
         return updated
 
-    def search_corpus(self, query: str, limit: int = 15) -> List[Dict[str, Any]]:
+    def export_reviewed(self) -> Dict[str, Any]:
+        accepted_items: List[Dict[str, Any]] = []
+        for d in self.drafts:
+            rec = self.reviewed.get(d["q_id"])
+            if rec and rec.get("review_status") in ("accepted", "edited"):
+                clean = {k: v for k, v in rec.items() if not k.startswith("_")}
+                accepted_items.append(clean)
+
+        EVAL_DIR.mkdir(parents=True, exist_ok=True)
+        lines = [json.dumps(r, ensure_ascii=False) for r in accepted_items]
+        content = ("\n".join(lines) + "\n") if lines else ""
+        REVIEWED_PATH.write_text(content, encoding="utf-8")
+        sha256 = hashlib.sha256(REVIEWED_PATH.read_bytes()).hexdigest()
+
+        by_status = Counter(r.get("review_status", "unknown") for r in accepted_items)
+        by_lang = Counter(r.get("language", "unknown") for r in accepted_items)
+        by_type = Counter(r.get("question_type", "unknown") for r in accepted_items)
+        by_split = Counter(r.get("split", "test") for r in accepted_items)
+        by_doc = Counter(
+            r["evidence"][0]["doc_id"] if r.get("evidence") else r.get("source_passage_id", "").split("__")[0]
+            for r in accepted_items
+        )
+
+        meta = {
+            "exported_at": datetime.now(timezone.utc).isoformat(),
+            "source_draft": str(DRAFT_PATH.name),
+            "total_exported": len(accepted_items),
+            "sha256": sha256,
+            "by_status": dict(by_status),
+            "by_language": dict(by_lang),
+            "by_question_type": dict(by_type),
+            "by_split": dict(by_split),
+        }
+        REVIEWED_META_PATH.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+        stats_md = [
+            "# Goldset Reviewed Stats (`goldset_reviewed.jsonl`)",
+            "",
+            f"- **Всего экспортировано (accepted + edited):** {len(accepted_items)}",
+            f"- **SHA-256:** `{sha256}`",
+            f"- **Разбиение (`split`):** dev={by_split.get('dev', 0)}, test={by_split.get('test', 0)}",
+            f"- **Языки:** ru={by_lang.get('ru', 0)}, en={by_lang.get('en', 0)}",
+            "",
+            "## По типам вопросов",
+            "",
+            "| question_type | count |",
+            "|---|---:|",
+        ] + [f"| `{k}` | {v} |" for k, v in sorted(by_type.items())] + [
+            "",
+            "## По документам",
+            "",
+            "| doc_id | count |",
+            "|---|---:|",
+        ] + [f"| `{k}` | {v} |" for k, v in sorted(by_doc.items())]
+        REVIEWED_STATS_PATH.write_text("\n".join(stats_md) + "\n", encoding="utf-8")
+        return meta
+
+    def search_corpus(self, query: str, limit: int = 10) -> List[Dict[str, Any]]:
         tokens = [
             w for w in re.findall(r"[a-zA-Zа-яёА-ЯЁәіңғүұқөһӘІҢҒҮҰҚӨҺ0-9]{3,}", (query or "").lower())
         ]
         if not tokens:
             return []
+        uniq = set(tokens)
         scored = []
         for u in self.search_units:
             low = u["text"].lower()
-            hits = sum(1 for t in set(tokens) if t in low)
+            hits = sum(1 for t in uniq if t in low)
             if hits > 0:
                 scored.append((hits, u))
         scored.sort(key=lambda x: -x[0])
-        return [
-            {
+        out = []
+        for sc, u in scored[:limit]:
+            meta = self.doc_meta.get(u["doc_id"], {})
+            out.append({
                 "score": sc,
                 "doc_id": u["doc_id"],
+                "doc_title": meta.get("title", u["doc_id"]),
+                "source_org": meta.get("source_org", ""),
                 "page": u.get("page"),
                 "section_index": u.get("section_index"),
                 "paragraph_index": u.get("paragraph_index"),
-                "snippet": u["text"][:450],
-            }
-            for sc, u in scored[:limit]
-        ]
+                "snippet": u["text"][:480],
+            })
+        return out
+
+    def render_document_html(self, doc_id: str, quote: str = "") -> str:
+        meta = self.doc_meta.get(doc_id, {})
+        title = meta.get("title", doc_id)
+        org = meta.get("source_org", "")
+        units = [u for u in self.search_units if u.get("doc_id") == doc_id]
+        q_norm = _norm_ws_lower(quote)
+        blocks_html = []
+        first_hit = False
+        for idx, u in enumerate(units):
+            loc = f"стр. {u['page']}" if u.get("page") is not None else f"sec {u.get('section_index')} / par {u.get('paragraph_index')}"
+            raw_text = u.get("text", "")
+            escaped = html_lib.escape(raw_text)
+            is_hit = False
+            if q_norm and q_norm in _norm_ws_lower(raw_text):
+                is_hit = True
+                # Highlight approximate literal match if exact case-insensitive match exists
+                pattern = re.escape(quote.strip())
+                pattern = re.sub(r"(?:\\\s)+", r"\\s+", pattern)
+                escaped = re.sub(
+                    pattern,
+                    lambda m: f'<mark id="hit-anchor">{m.group(0)}</mark>',
+                    escaped,
+                    count=1,
+                    flags=re.IGNORECASE,
+                )
+            cls = "blk hit" if is_hit else "blk"
+            anchor = ' id="first-hit"' if (is_hit and not first_hit) else ""
+            if is_hit:
+                first_hit = True
+            blocks_html.append(
+                f'<div class="{cls}"{anchor}><div class="loc">[{idx + 1}] {html_lib.escape(loc)} ({html_lib.escape(str(u.get("block_type", "")))})</div><pre>{escaped}</pre></div>'
+            )
+
+        body = "\n".join(blocks_html) if blocks_html else "<p>Документ не найден в corpus_search_index.jsonl.</p>"
+        return f"""<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><title>{html_lib.escape(title)}</title>
+<style>
+body{{font-family:system-ui,sans-serif;max-width:960px;margin:24px auto;padding:0 16px;background:#0f172a;color:#e2e8f0}}
+h1{{font-size:20px;margin-bottom:4px}} .meta{{color:#94a3b8;font-size:13px;margin-bottom:18px}}
+.blk{{background:#1e293b;border:1px solid #334155;border-radius:8px;padding:10px 14px;margin-bottom:10px}}
+.blk.hit{{border-color:#facc15;background:#292524}}
+.loc{{font-size:11px;color:#94a3b8;margin-bottom:4px}}
+pre{{white-space:pre-wrap;font-family:inherit;margin:0;line-height:1.5;font-size:14px}}
+mark{{background:#fde047;color:#0f172a;padding:1px 3px;border-radius:3px}}
+</style></head><body>
+<h1>{html_lib.escape(title)}</h1>
+<div class="meta">doc_id: <b>{html_lib.escape(doc_id)}</b> | Организация: {html_lib.escape(org)} | Блоков: {len(units)}</div>
+{body}
+<script>const el=document.getElementById("hit-anchor")||document.getElementById("first-hit");if(el)el.scrollIntoView({{behavior:"smooth",block:"center"}});</script>
+</body></html>"""
 
 
 STATE = ReviewState()
@@ -108,6 +297,14 @@ class Handler(BaseHTTPRequestHandler):
         raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _send_html(self, html_text: str, status: int = 200) -> None:
+        raw = html_text.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         self.end_headers()
         self.wfile.write(raw)
@@ -124,13 +321,21 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if parsed.path == "/api/items":
-            self._send_json({"items": STATE.merged_items()})
+            self._send_json({"items": STATE.merged_items(), "reasons": REJECTION_REASONS})
             return
 
         if parsed.path == "/api/search":
             qs = parse_qs(parsed.query)
             q = (qs.get("q") or [""])[0]
-            self._send_json({"results": STATE.search_corpus(q)})
+            limit = int((qs.get("limit") or ["10"])[0])
+            self._send_json({"results": STATE.search_corpus(q, limit=limit)})
+            return
+
+        if parsed.path == "/document":
+            qs = parse_qs(parsed.query)
+            doc_id = (qs.get("doc_id") or [""])[0]
+            quote = (qs.get("quote") or [""])[0]
+            self._send_html(STATE.render_document_html(doc_id, quote))
             return
 
         self.send_error(404)
@@ -140,9 +345,19 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/review":
             length = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(length).decode("utf-8"))
-            saved = STATE.save_review(body)
+            try:
+                saved = STATE.save_review(body)
+            except ValueError as exc:
+                self._send_json({"status": "error", "error": str(exc)}, status=400)
+                return
             self._send_json({"status": "ok", "item": saved})
             return
+
+        if parsed.path == "/api/export":
+            meta = STATE.export_reviewed()
+            self._send_json({"status": "ok", "meta": meta})
+            return
+
         self.send_error(404)
 
     def log_message(self, fmt: str, *args: Any) -> None:

@@ -1,7 +1,8 @@
 seed: 42
 model: gpt-6-luna
-prompt_version: v1.0
-target_total_questions: 180
+prompt_version: v1.1
+target_total_questions: 205
+dev_ratio: 0.30
 max_cost_usd: 1.0
 min_passage_tokens: 150
 max_passage_tokens: 350

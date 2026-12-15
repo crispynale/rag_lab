@@ -1,0 +1,20 @@
+run_id: c22_docling_md_fixed_400_60_t0
+parser: docling_md
+prepend_doc_title: false
+cleaning:
+  enabled: true
+  remove_headers_footers: true
+  header_footer_zone_ratio: 0.12
+  header_footer_min_page_ratio: 0.4
+  clean_pua_and_bullets: true
+  fix_hyphenation: true
+  normalize_whitespace: true
+  unicode_nfkc: true
+  normalize_mixed_script: false
+chunker:
+  type: fixed
+  chunk_size: 400
+  chunk_overlap: 60
+  max_tokens_hard: 480
+doc_filter:
+  status: active

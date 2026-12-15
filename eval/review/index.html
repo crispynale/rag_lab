@@ -1,238 +1,415 @@
 <!doctype html>
 <html lang="ru">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>rag_lab — Ревью золотого набора</title>
+<meta charset="utf-8">
+<title>rag_lab — Ревью золотого набора (v1.1)</title>
 <style>
-  :root { --bg: #0f172a; --card: #1e293b; --border: #334155; --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; --ok: #22c55e; --warn: #f59e0b; --err: #ef4444; }
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); }
-  header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 18px; border-bottom: 1px solid var(--border); background: #0b1220; }
-  header h1 { font-size: 16px; margin: 0 12px 0 0; }
-  select, input, textarea, button { background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 13px; }
-  button { cursor: pointer; font-weight: 600; }
-  button:hover { border-color: var(--accent); }
-  .btn-ok { background: #14532d; border-color: var(--ok); }
-  .btn-edit { background: #451a03; border-color: var(--warn); }
-  .btn-err { background: #450a0a; border-color: var(--err); }
-  .counter { margin-left: auto; font-size: 13px; color: var(--accent); font-weight: 600; }
-  main { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 16px; height: calc(100vh - 58px); }
-  .pane { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
-  .badges { display: flex; flex-wrap: wrap; gap: 6px; }
-  .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #0f172a; border: 1px solid var(--border); color: var(--muted); }
-  .badge.status-accepted { border-color: var(--ok); color: var(--ok); }
-  .badge.status-edited { border-color: var(--warn); color: var(--warn); }
-  .badge.status-rejected { border-color: var(--err); color: var(--err); }
-  .label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 4px; }
-  textarea { width: 100%; min-height: 68px; resize: vertical; font-family: inherit; }
-  .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
-  .ctx-muted { color: var(--muted); font-size: 13px; white-space: pre-wrap; border-left: 2px solid var(--border); padding-left: 10px; }
-  .ctx-main { background: #0f172a; padding: 12px; border-radius: 8px; border: 1px solid var(--border); white-space: pre-wrap; line-height: 1.5; font-size: 14px; }
-  mark { background: #facc15; color: #0f172a; padding: 1px 3px; border-radius: 3px; }
-  .search-box { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 10px; }
-  .search-hit { background: #0f172a; border: 1px solid var(--border); border-radius: 6px; padding: 8px; margin-top: 6px; font-size: 12px; }
+  :root{--bg:#0f172a;--panel:#1e293b;--border:#334155;--text:#e2e8f0;--muted:#94a3b8;--accent:#38bdf8;--ok:#22c55e;--warn:#f59e0b;--err:#ef4444;}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);font-size:14px}
+  header{background:#0b1220;border-bottom:1px solid var(--border);padding:10px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+  .stats{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px}
+  .pill{padding:3px 8px;border-radius:999px;background:var(--panel);border:1px solid var(--border)}
+  .pill.ok{border-color:var(--ok);color:#86efac}
+  .pill.warn{border-color:var(--warn);color:#fde68a}
+  .pill.err{border-color:var(--err);color:#fca5a5}
+  .breakdown{background:#111c30;border-bottom:1px solid var(--border);padding:6px 16px;font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:14px}
+  .toolbar{padding:8px 16px;border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#131f35}
+  select,input,textarea,button{background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-family:inherit;font-size:13px}
+  button{cursor:pointer}
+  button:hover{border-color:var(--accent)}
+  button.primary{background:#0284c7;border-color:#0284c7;color:#fff}
+  button.ok{background:#15803d;border-color:#15803d;color:#fff}
+  button.err{background:#b91c1c;border-color:#b91c1c;color:#fff}
+  button.warn{background:#b45309;border-color:#b45309;color:#fff}
+  main{display:grid;grid-template-columns:1fr 1.15fr;gap:14px;padding:14px 16px;min-height:calc(100vh - 150px)}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:10px}
+  .meta-row{display:flex;flex-wrap:wrap;gap:6px;font-size:12px}
+  .badge{padding:2px 7px;border-radius:4px;background:#0f172a;border:1px solid var(--border);color:#cbd5e1}
+  .q-box{font-size:16px;font-weight:600;line-height:1.45;background:#0f172a;padding:10px 12px;border-radius:8px;border:1px solid var(--border)}
+  .a-box{background:#0f172a;padding:10px 12px;border-radius:8px;border:1px solid var(--border);line-height:1.45}
+  .ctx{background:#0f172a;padding:12px;border-radius:8px;border:1px solid var(--border);white-space:pre-wrap;line-height:1.55;max-height:56vh;overflow:auto;font-size:13px}
+  .ctx-neigh{color:var(--muted);font-size:12px}
+  mark{background:#fde047;color:#0f172a;padding:1px 3px;border-radius:3px}
+  .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+  .hotkeys{font-size:11px;color:var(--muted)}
+  .edit-panel,.reject-panel,.search-panel{background:#0f172a;border:1px solid var(--border);border-radius:8px;padding:10px;display:none;flex-direction:column;gap:8px}
+  .edit-panel.open,.reject-panel.open,.search-panel.open{display:flex}
+  .err-banner{background:#450a0a;border:1px solid var(--err);color:#fecaca;padding:8px 10px;border-radius:6px;font-size:12px;display:none}
+  .err-banner.open{display:block}
+  .search-hit{border:1px solid var(--border);border-radius:6px;padding:8px;background:#1e293b;font-size:12px}
+  .search-hit .sh-hdr{color:var(--accent);font-weight:600;margin-bottom:4px}
+  textarea{width:100%;min-height:60px;resize:vertical}
+  .reason-btn{text-align:left;padding:6px 10px}
 </style>
 </head>
 <body>
 <header>
-  <h1>rag_lab Goldset Review</h1>
-  <select id="fDoc"><option value="">Все документы</option></select>
-  <select id="fType"><option value="">Все типы</option></select>
-  <select id="fLang"><option value="">Все языки</option></select>
-  <select id="fStatus">
+  <div>
+    <b>rag_lab Goldset Review</b>
+    <span class="hotkeys"> | Горячие клавиши: <b>A</b> принять · <b>R</b> отклонить (<b>1–7</b> причина) · <b>E</b> править · <b>N / →</b> след · <b>P / ←</b> пред · <b>F</b> поиск в корпусе</span>
+  </div>
+  <div class="stats" id="top-stats"></div>
+</header>
+<div class="breakdown" id="breakdown-bar"></div>
+<div class="toolbar">
+  <select id="f-doc"><option value="">Все документы</option></select>
+  <select id="f-type"><option value="">Все типы</option></select>
+  <select id="f-lang"><option value="">Все языки</option><option value="ru">ru</option><option value="en">en</option></select>
+  <select id="f-status">
     <option value="">Все статусы</option>
     <option value="pending">pending</option>
     <option value="accepted">accepted</option>
     <option value="edited">edited</option>
     <option value="rejected">rejected</option>
   </select>
-  <button id="prevBtn">← Пред.</button>
-  <button id="nextBtn">След. →</button>
-  <span class="counter" id="counter">Проверено 0 из 0</span>
-</header>
+  <button id="btn-prev">← Пред (P)</button>
+  <span id="nav-counter">0 / 0</span>
+  <button id="btn-next">След (N) →</button>
+  <button class="primary" id="btn-export" style="margin-left:auto">Экспорт goldset_reviewed</button>
+</div>
 <main>
-  <section class="pane" id="leftPane"></section>
-  <section class="pane" id="rightPane"></section>
+  <section class="card">
+    <div class="meta-row" id="item-meta"></div>
+    <div><small style="color:var(--muted)">Вопрос:</small><div class="q-box" id="item-q"></div></div>
+    <div><small style="color:var(--muted)">Краткий ответ:</small><div class="a-box" id="item-a"></div></div>
+    <div><small style="color:var(--muted)">Цитата(ы):</small><div class="a-box" id="item-ev"></div></div>
+
+    <div class="actions">
+      <button class="ok" id="btn-accept">Принять (A)</button>
+      <button class="warn" id="btn-edit">Править (E)</button>
+      <button class="err" id="btn-reject">Отклонить (R)</button>
+      <button id="btn-search">Искать в корпусе (F)</button>
+      <button id="btn-full-doc">Показать документ целиком ↗</button>
+    </div>
+
+    <div class="reject-panel" id="reject-panel">
+      <b>Причина отклонения (нажмите 1–7 или кликните):</b>
+      <div id="reason-buttons" style="display:flex;flex-direction:column;gap:5px"></div>
+      <input id="reject-note" placeholder="Доп. комментарий (необязательно)">
+      <button id="btn-cancel-reject">Отмена (Esc)</button>
+    </div>
+
+    <div class="edit-panel" id="edit-panel">
+      <b>Редактирование записи:</b>
+      <div class="err-banner" id="edit-err"></div>
+      <label>Вопрос:<textarea id="ed-q"></textarea></label>
+      <label>Краткий ответ:<textarea id="ed-a"></textarea></label>
+      <label>Цитата #1 (должна быть дословной подстрокой отрывка):<textarea id="ed-ev1"></textarea></label>
+      <label id="ed-ev2-wrap" style="display:none">Цитата #2:<textarea id="ed-ev2"></textarea></label>
+      <label>Комментарий рецензента:<input id="ed-note" placeholder="reviewer_note"></label>
+      <div class="actions">
+        <button class="primary" id="btn-save-edit">Сохранить правку</button>
+        <button id="btn-cancel-edit">Отмена (Esc)</button>
+      </div>
+    </div>
+
+    <div class="search-panel" id="search-panel">
+      <div style="display:flex;gap:6px">
+        <input id="search-q" style="flex:1" placeholder="Поиск по очищенному корпусу...">
+        <button class="primary" id="btn-run-search">Найти (топ-10)</button>
+      </div>
+      <div id="search-results" style="display:flex;flex-direction:column;gap:6px;max-height:34vh;overflow:auto"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <b id="ctx-title">Контекст отрывка</b>
+      <span class="badge" id="ctx-loc"></span>
+    </div>
+    <div class="ctx" id="ctx-body"></div>
+    <div id="ctx2-wrap" style="display:none">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px">
+        <b>Отрывок #2 (multi_section)</b>
+        <span class="badge" id="ctx2-loc"></span>
+      </div>
+      <div class="ctx" id="ctx2-body"></div>
+    </div>
+  </section>
 </main>
+
 <script>
-let allItems = [];
-let filtered = [];
-let idx = 0;
+let ALL_ITEMS = [];
+let FILTERED = [];
+let REASONS = [];
+let CUR = 0;
 
-function esc(s) {
-  return (s || "").replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const $ = id => document.getElementById(id);
+const normWs = s => (s || "").trim().toLowerCase().replace(/\s+/g, " ");
+const esc = s => (s || "").replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function highlight(text, quote) {
+  const safe = esc(text || "");
+  if (!quote || !quote.trim()) return safe;
+  const pat = esc(quote.trim()).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  try { return safe.replace(new RegExp(pat, 'i'), m => `<mark>${m}</mark>`); } catch { return safe; }
 }
 
-function highlight(text, quotes) {
-  let html = esc(text || "");
-  for (const q of quotes || []) {
-    if (!q || q.length < 4) continue;
-    const eq = esc(q);
-    const re = new RegExp(eq.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'), 'i');
-    html = html.replace(re, m => `<mark>${m}</mark>`);
+function updateStats() {
+  const counts = {accepted:0, edited:0, rejected:0, pending:0};
+  const byLang = {};
+  const byType = {};
+  for (const it of ALL_ITEMS) {
+    const st = it.review_status || "pending";
+    counts[st] = (counts[st] || 0) + 1;
+    const l = it.language || "?";
+    byLang[l] = byLang[l] || {acc:0, tot:0};
+    byLang[l].tot++;
+    if (st === "accepted" || st === "edited") byLang[l].acc++;
+    const t = it.question_type || "?";
+    byType[t] = byType[t] || {acc:0, tot:0};
+    byType[t].tot++;
+    if (st === "accepted" || st === "edited") byType[t].acc++;
   }
-  return html;
+  const goodTotal = counts.accepted + counts.edited;
+  const goodEn = (byLang.en || {acc:0}).acc;
+  $("top-stats").innerHTML = `
+    <span class="pill ok">Принято: ${counts.accepted}</span>
+    <span class="pill warn">Правка: ${counts.edited}</span>
+    <span class="pill err">Отклонено: ${counts.rejected}</span>
+    <span class="pill">Осталось: ${counts.pending}</span>
+    <span class="pill ${goodTotal >= 120 ? 'ok' : 'warn'}">Цель ≥120: ${goodTotal}/120</span>
+    <span class="pill ${goodEn >= 35 ? 'ok' : 'warn'}">EN ≥35: ${goodEn}/35</span>
+  `;
+  const langStr = Object.entries(byLang).map(([k,v]) => `${k}: ${v.acc}/${v.tot}`).join(" · ");
+  const typeStr = Object.entries(byType).sort().map(([k,v]) => `${k}: ${v.acc}/${v.tot}`).join(" · ");
+  $("breakdown-bar").innerHTML = `<span><b>Языки (прин/всего):</b> ${langStr}</span><span><b>Типы:</b> ${typeStr}</span>`;
 }
 
-function populateFilters() {
-  const docs = [...new Set(allItems.map(i => (i.evidence?.[0]?.doc_id) || (i.source_passage_id || "").split("__")[0]))].sort();
-  const types = [...new Set(allItems.map(i => i.question_type))].sort();
-  const langs = [...new Set(allItems.map(i => i.language))].sort();
-  for (const [id, vals] of [["fDoc", docs], ["fType", types], ["fLang", langs]]) {
-    const sel = document.getElementById(id);
-    const cur = sel.value;
-    while (sel.options.length > 1) sel.remove(1);
-    for (const v of vals) { const o = document.createElement("option"); o.value = v; o.textContent = v; sel.appendChild(o); }
-    sel.value = cur;
+function applyFilters(keepQid) {
+  const fd = $("f-doc").value, ft = $("f-type").value, fl = $("f-lang").value, fs = $("f-status").value;
+  FILTERED = ALL_ITEMS.filter(it =>
+    (!fd || it._doc_id === fd) &&
+    (!ft || it.question_type === ft) &&
+    (!fl || it.language === fl) &&
+    (!fs || (it.review_status || "pending") === fs)
+  );
+  if (keepQid) {
+    const idx = FILTERED.findIndex(x => x.q_id === keepQid);
+    CUR = idx >= 0 ? idx : Math.min(CUR, Math.max(0, FILTERED.length - 1));
+  } else {
+    CUR = 0;
   }
+  renderCurrent();
 }
 
-function applyFilters() {
-  const fd = fDoc.value, ft = fType.value, fl = fLang.value, fs = fStatus.value;
-  filtered = allItems.filter(i => {
-    const docId = (i.evidence?.[0]?.doc_id) || (i.source_passage_id || "").split("__")[0];
-    if (fd && docId !== fd) return false;
-    if (ft && i.question_type !== ft) return false;
-    if (fl && i.language !== fl) return false;
-    if (fs && (i.review_status || "pending") !== fs) return false;
-    return true;
-  });
-  if (idx >= filtered.length) idx = Math.max(0, filtered.length - 1);
-  render();
+function renderPassage(p, quote, bodyEl, locEl) {
+  if (!p) { bodyEl.textContent = "(отрывок не найден в passages_index.jsonl)"; locEl.textContent = ""; return; }
+  locEl.textContent = p.page != null ? `стр. ${p.page}` : `sec ${p.section_index} / par ${JSON.stringify(p.paragraph_range)}`;
+  const before = p.context_before ? `<div class="ctx-neigh">${esc(p.context_before)}</div><hr style="border-color:#334155">` : "";
+  const main = `<div>${highlight(p.text, quote)}</div>`;
+  const after = p.context_after ? `<hr style="border-color:#334155"><div class="ctx-neigh">${esc(p.context_after)}</div>` : "";
+  bodyEl.innerHTML = before + main + after;
 }
 
-function updateCounter() {
-  const done = allItems.filter(i => i.review_status && i.review_status !== "pending").length;
-  document.getElementById("counter").textContent = `Проверено ${done} из ${allItems.length} (в фильтре: ${filtered.length}, текущ.: ${filtered.length ? idx + 1 : 0})`;
-}
-
-async function submitReview(status) {
-  const item = filtered[idx];
-  if (!item) return;
-  const qEl = document.getElementById("edQuestion");
-  const aEl = document.getElementById("edAnswer");
-  const cEl = document.getElementById("edQuote");
-  const reasonEl = document.getElementById("rejReason");
-  const noteEl = document.getElementById("revNote");
-
-  const payload = {
-    q_id: item.q_id,
-    review_status: status,
-    question: qEl ? qEl.value.trim() : item.question,
-    short_answer: aEl ? aEl.value.trim() : item.short_answer,
-    reviewer_note: [status === "rejected" ? reasonEl.value : "", noteEl.value.trim()].filter(Boolean).join(": "),
-  };
-  if (cEl && item.evidence && item.evidence.length === 1) {
-    payload.evidence = [{ ...item.evidence[0], quote: cEl.value.trim() }];
+function renderCurrent() {
+  $("reject-panel").classList.remove("open");
+  $("edit-panel").classList.remove("open");
+  $("edit-err").classList.remove("open");
+  $("nav-counter").textContent = FILTERED.length ? `${CUR + 1} / ${FILTERED.length}` : "0 / 0";
+  if (!FILTERED.length) {
+    $("item-q").textContent = "Нет записей по выбранным фильтрам.";
+    $("item-a").textContent = ""; $("item-ev").textContent = ""; $("ctx-body").textContent = "";
+    return;
   }
+  const it = FILTERED[CUR];
+  $("item-meta").innerHTML = `
+    <span class="badge"><b>${esc(it.q_id)}</b></span>
+    <span class="badge">${esc(it.question_type)}</span>
+    <span class="badge">${esc(it.language)}</span>
+    <span class="badge">split: ${esc(it.split || "test")}</span>
+    <span class="badge">status: <b>${esc(it.review_status || "pending")}</b></span>
+    <span class="badge">${esc(it._doc_id)}</span>
+    ${it.overlap_high ? '<span class="badge" style="border-color:#ef4444;color:#fca5a5">overlap_high</span>' : ''}
+  `;
+  $("item-q").textContent = it.question || "";
+  $("item-a").textContent = it.answerable ? (it.short_answer || "(пусто)") : "(unanswerable — ответа нет в тексте)";
+  const evs = it.evidence || [];
+  $("item-ev").innerHTML = evs.length
+    ? evs.map((e, i) => `<div><b>#${i+1}</b> [${esc(e.doc_id)}] «${esc(e.quote)}»</div>`).join("")
+    : "<i>нет цитат</i>";
+
+  $("ctx-title").textContent = `${it._doc_title || it._doc_id} (${it._source_org || ""})`;
+  renderPassage(it._context_1, evs[0] ? evs[0].quote : "", $("ctx-body"), $("ctx-loc"));
+  if (it._context_2) {
+    $("ctx2-wrap").style.display = "block";
+    renderPassage(it._context_2, evs[1] ? evs[1].quote : "", $("ctx2-body"), $("ctx2-loc"));
+  } else {
+    $("ctx2-wrap").style.display = "none";
+  }
+  $("search-q").value = it.question || "";
+}
+
+async function submitReview(payload) {
   const res = await fetch("/api/review", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(payload)
   });
   const data = await res.json();
-  if (data.status === "ok") {
-    const pos = allItems.findIndex(x => x.q_id === item.q_id);
-    if (pos >= 0) allItems[pos] = { ...allItems[pos], ...data.item };
-    if (idx < filtered.length - 1) idx++;
-    applyFilters();
+  if (!res.ok) {
+    $("edit-err").textContent = data.error || "Ошибка сохранения";
+    $("edit-err").classList.add("open");
+    return false;
   }
+  const idx = ALL_ITEMS.findIndex(x => x.q_id === payload.q_id);
+  if (idx >= 0) ALL_ITEMS[idx] = {...ALL_ITEMS[idx], ...data.item};
+  updateStats();
+  const nextId = FILTERED[Math.min(CUR + 1, FILTERED.length - 1)]?.q_id;
+  applyFilters(nextId);
+  return true;
 }
 
-async function searchCorpus() {
-  const item = filtered[idx];
-  if (!item) return;
-  const box = document.getElementById("searchResults");
-  box.innerHTML = "<div class='ctx-muted'>Поиск по корпусу...</div>";
-  const res = await fetch("/api/search?q=" + encodeURIComponent(item.question));
+function acceptCurrent() {
+  if (!FILTERED.length) return;
+  const it = FILTERED[CUR];
+  submitReview({q_id: it.q_id, review_status: "accepted", reviewer_note: ""});
+}
+
+function openReject() {
+  if (!FILTERED.length) return;
+  $("edit-panel").classList.remove("open");
+  $("reject-panel").classList.add("open");
+}
+
+function rejectWithReason(reason) {
+  if (!FILTERED.length) return;
+  const it = FILTERED[CUR];
+  const extra = $("reject-note").value.trim();
+  const note = extra ? `${reason}: ${extra}` : reason;
+  $("reject-note").value = "";
+  submitReview({q_id: it.q_id, review_status: "rejected", reviewer_note: note});
+}
+
+function openEdit() {
+  if (!FILTERED.length) return;
+  const it = FILTERED[CUR];
+  $("reject-panel").classList.remove("open");
+  $("edit-err").classList.remove("open");
+  $("ed-q").value = it.question || "";
+  $("ed-a").value = it.short_answer || "";
+  const evs = it.evidence || [];
+  $("ed-ev1").value = evs[0] ? evs[0].quote : "";
+  if (evs.length > 1 || it._context_2) {
+    $("ed-ev2-wrap").style.display = "block";
+    $("ed-ev2").value = evs[1] ? evs[1].quote : "";
+  } else {
+    $("ed-ev2-wrap").style.display = "none";
+  }
+  $("ed-note").value = it.reviewer_note || "";
+  $("edit-panel").classList.add("open");
+}
+
+async function saveEdit() {
+  const it = FILTERED[CUR];
+  const evs = JSON.parse(JSON.stringify(it.evidence || []));
+  if (it.answerable) {
+    const q1 = $("ed-ev1").value.trim();
+    const p1Text = normWs(it._context_1 ? it._context_1.text : "");
+    if (!q1 || (p1Text && !p1Text.includes(normWs(q1)))) {
+      $("edit-err").textContent = "Цитата #1 не является дословной подстрокой исходного отрывка (после нормализации пробелов и регистра). Сохранение заблокировано.";
+      $("edit-err").classList.add("open");
+      return;
+    }
+    if (evs[0]) evs[0].quote = q1;
+    if ($("ed-ev2-wrap").style.display !== "none") {
+      const q2 = $("ed-ev2").value.trim();
+      const p2Text = normWs(it._context_2 ? it._context_2.text : "");
+      if (!q2 || (p2Text && !p2Text.includes(normWs(q2)))) {
+        $("edit-err").textContent = "Цитата #2 не является дословной подстрокой отрывка #2. Сохранение заблокировано.";
+        $("edit-err").classList.add("open");
+        return;
+      }
+      if (evs[1]) evs[1].quote = q2;
+    }
+  }
+  await submitReview({
+    q_id: it.q_id,
+    question: $("ed-q").value.trim(),
+    short_answer: $("ed-a").value.trim(),
+    evidence: evs,
+    review_status: "edited",
+    reviewer_note: $("ed-note").value.trim()
+  });
+}
+
+async function runSearch() {
+  $("search-panel").classList.add("open");
+  const q = $("search-q").value.trim();
+  if (!q) return;
+  const res = await fetch(`/api/search?limit=10&q=${encodeURIComponent(q)}`);
   const data = await res.json();
-  if (!data.results.length) {
-    box.innerHTML = "<div class='ctx-muted'>Совпадений не найдено.</div>";
-    return;
-  }
-  box.innerHTML = data.results.map(r => `
-    <div class="search-hit">
-      <div><strong>${esc(r.doc_id)}</strong> (score=${r.score}, page=${r.page ?? "docx"}, sec=${r.section_index ?? "-"})</div>
-      <div>${esc(r.snippet)}</div>
-    </div>
-  `).join("");
+  const hits = data.results || [];
+  $("search-results").innerHTML = hits.length
+    ? hits.map((h, i) => `<div class="search-hit"><div class="sh-hdr">#${i+1} ${esc(h.doc_title)} (${esc(h.doc_id)}, ${h.page != null ? 'стр. '+h.page : 'sec '+h.section_index}, совпадений: ${h.score})</div><div>${esc(h.snippet)}</div></div>`).join("")
+    : "<i>Ничего не найдено</i>";
 }
 
-function render() {
-  updateCounter();
-  const left = document.getElementById("leftPane");
-  const right = document.getElementById("rightPane");
-  if (!filtered.length) {
-    left.innerHTML = "<p>Нет вопросов для отображения. Запустите <code>scripts/make_goldset_draft.py</code> или измените фильтры.</p>";
-    right.innerHTML = "";
-    return;
-  }
-  const item = filtered[idx];
-  const docId = (item.evidence?.[0]?.doc_id) || (item.source_passage_id || "").split("__")[0];
-  const st = item.review_status || "pending";
-  const quotes = (item.evidence || []).map(e => e.quote).filter(Boolean);
-
-  left.innerHTML = `
-    <div class="badges">
-      <span class="badge">${esc(item.q_id)}</span>
-      <span class="badge">${esc(docId)}</span>
-      <span class="badge">${esc(item.question_type)}</span>
-      <span class="badge">lang: ${esc(item.language)}</span>
-      <span class="badge">answerable: ${item.answerable}</span>
-      ${item.overlap_high ? '<span class="badge status-edited">overlap_high</span>' : ''}
-      <span class="badge status-${esc(st)}">${esc(st)}</span>
-    </div>
-    <div><div class="label">Вопрос</div><textarea id="edQuestion">${esc(item.question)}</textarea></div>
-    <div><div class="label">Краткий ответ</div><textarea id="edAnswer">${esc(item.short_answer)}</textarea></div>
-    ${item.evidence && item.evidence.length === 1 ? `<div><div class="label">Цитата (evidence_quote)</div><textarea id="edQuote">${esc(item.evidence[0].quote)}</textarea></div>` : ''}
-    ${item.evidence && item.evidence.length > 1 ? `<div><div class="label">Цитаты (multi_section)</div><div class="ctx-main">${item.evidence.map(e => "• " + esc(e.quote)).join("\n")}</div></div>` : ''}
-    <div>
-      <div class="label">Причина отклонения / комментарий ревьюера</div>
-      <div class="actions">
-        <select id="rejReason">
-          <option value="неоднозначный">неоднозначный</option>
-          <option value="ответа нет в тексте">ответа нет в тексте</option>
-          <option value="слишком общий">слишком общий</option>
-          <option value="скопирован дословно">скопирован дословно</option>
-          <option value="другое">другое</option>
-        </select>
-        <input id="revNote" placeholder="Комментарий (опционально)" value="${esc(item.reviewer_note || '')}" style="flex:1" />
-      </div>
-    </div>
-    <div class="actions">
-      <button class="btn-ok" onclick="submitReview('accepted')">✓ Принять</button>
-      <button class="btn-edit" onclick="submitReview('edited')">✎ Сохранить правку</button>
-      <button class="btn-err" onclick="submitReview('rejected')">✕ Отклонить</button>
-      ${!item.answerable ? '<button onclick="searchCorpus()">🔍 Искать в корпусе</button>' : ''}
-    </div>
-    ${!item.answerable ? '<div class="search-box"><div class="label">Проверка отсутствия ответа в корпусе</div><div id="searchResults"></div></div>' : ''}
-  `;
-
-  const renderCtx = (ctx, title) => {
-    if (!ctx) return "";
-    const loc = ctx.page ? `стр. ${ctx.page}` : `DOCX sec=${ctx.section_index ?? 0}, para=${JSON.stringify(ctx.paragraph_range)}`;
-    return `
-      <div>
-        <div class="label">${title} — ${esc(ctx.doc_id)} (${loc})</div>
-        ${ctx.context_before ? `<div class="ctx-muted">${esc(ctx.context_before)}</div>` : ""}
-        <div class="ctx-main">${highlight(ctx.text, quotes)}</div>
-        ${ctx.context_after ? `<div class="ctx-muted">${esc(ctx.context_after)}</div>` : ""}
-      </div>
-    `;
-  };
-  right.innerHTML = renderCtx(item._context_1, "Отрывок 1") + renderCtx(item._context_2, "Отрывок 2");
+function openFullDocument() {
+  if (!FILTERED.length) return;
+  const it = FILTERED[CUR];
+  const q = (it.evidence && it.evidence[0]) ? it.evidence[0].quote : "";
+  window.open(`/document?doc_id=${encodeURIComponent(it._doc_id)}&quote=${encodeURIComponent(q)}`, "_blank");
 }
 
-for (const id of ["fDoc", "fType", "fLang", "fStatus"]) document.getElementById(id).addEventListener("change", applyFilters);
-document.getElementById("prevBtn").addEventListener("click", () => { if (idx > 0) { idx--; render(); } });
-document.getElementById("nextBtn").addEventListener("click", () => { if (idx < filtered.length - 1) { idx++; render(); } });
+async function exportReviewed() {
+  const res = await fetch("/api/export", {method: "POST"});
+  const data = await res.json();
+  if (data.status === "ok") {
+    alert(`Экспортировано: ${data.meta.total_exported} записей в eval/goldset_reviewed.jsonl\nSHA-256: ${data.meta.sha256}`);
+  }
+}
 
-fetch("/api/items").then(r => r.json()).then(d => {
-  allItems = d.items || [];
-  populateFilters();
-  applyFilters();
+$("btn-accept").onclick = acceptCurrent;
+$("btn-reject").onclick = openReject;
+$("btn-cancel-reject").onclick = () => $("reject-panel").classList.remove("open");
+$("btn-edit").onclick = openEdit;
+$("btn-cancel-edit").onclick = () => $("edit-panel").classList.remove("open");
+$("btn-save-edit").onclick = saveEdit;
+$("btn-search").onclick = runSearch;
+$("btn-run-search").onclick = runSearch;
+$("btn-full-doc").onclick = openFullDocument;
+$("btn-export").onclick = exportReviewed;
+$("btn-prev").onclick = () => { if (CUR > 0) { CUR--; renderCurrent(); } };
+$("btn-next").onclick = () => { if (CUR + 1 < FILTERED.length) { CUR++; renderCurrent(); } };
+["f-doc","f-type","f-lang","f-status"].forEach(id => $(id).onchange = () => applyFilters());
+
+document.addEventListener("keydown", e => {
+  const tag = (e.target.tagName || "").toLowerCase();
+  if (tag === "input" || tag === "textarea" || tag === "select") {
+    if (e.key === "Escape") { e.target.blur(); $("reject-panel").classList.remove("open"); $("edit-panel").classList.remove("open"); }
+    return;
+  }
+  if ($("reject-panel").classList.contains("open")) {
+    const idx = parseInt(e.key, 10);
+    if (idx >= 1 && idx <= REASONS.length) { e.preventDefault(); rejectWithReason(REASONS[idx - 1]); return; }
+    if (e.key === "Escape") { $("reject-panel").classList.remove("open"); return; }
+  }
+  const k = e.key.toLowerCase();
+  if (k === "a") { e.preventDefault(); acceptCurrent(); }
+  else if (k === "r") { e.preventDefault(); openReject(); }
+  else if (k === "e") { e.preventDefault(); openEdit(); }
+  else if (k === "n" || e.key === "ArrowRight") { e.preventDefault(); if (CUR + 1 < FILTERED.length) { CUR++; renderCurrent(); } }
+  else if (k === "p" || e.key === "ArrowLeft") { e.preventDefault(); if (CUR > 0) { CUR--; renderCurrent(); } }
+  else if (k === "f") { e.preventDefault(); runSearch(); }
+  else if (e.key === "Escape") { $("reject-panel").classList.remove("open"); $("edit-panel").classList.remove("open"); }
 });
+
+(async () => {
+  const res = await fetch("/api/items");
+  const data = await res.json();
+  ALL_ITEMS = data.items || [];
+  REASONS = data.reasons || [];
+  $("reason-buttons").innerHTML = REASONS.map((r, i) => `<button class="reason-btn" data-i="${i}"><b>[${i+1}]</b> ${esc(r)}</button>`).join("");
+  $("reason-buttons").querySelectorAll("button").forEach(b => b.onclick = () => rejectWithReason(REASONS[parseInt(b.dataset.i, 10)]));
+  const docs = [...new Set(ALL_ITEMS.map(x => x._doc_id))].sort();
+  docs.forEach(d => { const o = document.createElement("option"); o.value = d; o.textContent = d; $("f-doc").appendChild(o); });
+  const types = [...new Set(ALL_ITEMS.map(x => x.question_type))].sort();
+  types.forEach(t => { const o = document.createElement("option"); o.value = t; o.textContent = t; $("f-type").appendChild(o); });
+  updateStats();
+  applyFilters();
+})();
 </script>
 </body>
 </html>

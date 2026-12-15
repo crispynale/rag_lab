@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import importlib.metadata
 import json
 import math
@@ -72,6 +73,53 @@ def detect_glue_metrics(texts: List[str], max_examples: int = 10) -> Dict[str, A
         "mixed_script": mixed_count,
         "mixed_script_examples": mixed_examples,
     }
+
+
+def _compute_corpus_version(valid_docs: List[Tuple[Dict[str, str], Path]]) -> str:
+    h = hashlib.sha256()
+    for row, _ in sorted(valid_docs, key=lambda x: x[0]["doc_id"].strip()):
+        did = row["doc_id"].strip()
+        sha = (row.get("sha256") or "").strip()
+        h.update(f"{did}:{sha}\n".encode("utf-8"))
+    return h.hexdigest()
+
+
+def _build_doc_prefix(title: str, source_org: str, heading_path: List[str] | str) -> str:
+    if isinstance(heading_path, list):
+        h_str = " > ".join(str(x).strip() for x in heading_path if str(x).strip()) or "—"
+    else:
+        h_str = str(heading_path or "").strip() or "—"
+    t_str = (title or "").strip() or "—"
+    o_str = (source_org or "").strip() or "—"
+    return f"Документ: {t_str} | Организация: {o_str} | Раздел: {h_str}\n"
+
+
+def _apply_prepend_title(
+    ch: Dict[str, Any],
+    doc_title: str,
+    source_org: str,
+    max_tokens_hard: int,
+    counter: TokenCounter,
+) -> Tuple[str, int]:
+    """Build index_text with contextual prefix while strictly respecting max_tokens_hard and never altering ch['text']."""
+    prefix = _build_doc_prefix(doc_title, source_org, ch.get("heading_path") or [])
+    candidate = prefix + ch["text"]
+    n_tok = counter.count(candidate)
+    if n_tok <= max_tokens_hard:
+        return candidate, n_tok
+    # Trim heading_path / title inside prefix if a very long heading pushed over budget
+    short_title = doc_title[:120]
+    short_org = source_org[:60]
+    prefix = _build_doc_prefix(short_title, short_org, "—")
+    candidate = prefix + ch["text"]
+    n_tok = counter.count(candidate)
+    if n_tok <= max_tokens_hard:
+        return candidate, n_tok
+    # Last resort: shorten prefix to minimal doc title so ch['text'] stays untouched
+    prefix = f"Документ: {short_title[:60]}\n"
+    candidate = prefix + ch["text"]
+    n_tok = counter.count(candidate)
+    return candidate, n_tok
 
 
 def _get_git_commit() -> str:
@@ -195,6 +243,9 @@ def run_ingest(config_path: Path) -> Path:
 
     run_id = cfg["run_id"]
     parser_name = cfg["parser"]
+    prepend_doc_title = bool(
+        cfg.get("prepend_doc_title", (cfg.get("chunker") or {}).get("prepend_doc_title", False))
+    )
     cleaning_cfg = {**DEFAULT_CLEANING_FLAGS, **(cfg.get("cleaning") or {})}
     chunker_cfg = {
         "max_tokens_hard": DEFAULT_MAX_TOKENS_HARD,
@@ -222,14 +273,30 @@ def run_ingest(config_path: Path) -> Path:
             continue
         valid_docs.append((row, fpath))
 
+    corpus_version = _compute_corpus_version(valid_docs)
+
     docling_blocks_map: Dict[str, List[Dict[str, Any]]] = {}
     docling_timings: Dict[str, float] = {}
     t_parse = 0.0
     if parser_name == "docling_md":
-        t0 = time.perf_counter()
-        batch_items = [(row["doc_id"].strip(), fpath) for row, fpath in valid_docs]
-        docling_blocks_map, docling_timings = parse_docling_batch(batch_items)
-        t_parse += time.perf_counter() - t0
+        parse_cache_dir = ROOT / "data" / "chunks" / "_parse_cache"
+        parse_cache_file = parse_cache_dir / f"docling_md_{corpus_version[:12]}.json"
+        if parse_cache_file.exists() and not cfg.get("disable_parse_cache", False):
+            t0 = time.perf_counter()
+            cached = json.loads(parse_cache_file.read_text(encoding="utf-8"))
+            docling_blocks_map = cached["blocks"]
+            docling_timings = cached.get("timings", {})
+            t_parse += time.perf_counter() - t0
+        else:
+            t0 = time.perf_counter()
+            batch_items = [(row["doc_id"].strip(), fpath) for row, fpath in valid_docs]
+            docling_blocks_map, docling_timings = parse_docling_batch(batch_items)
+            t_parse += time.perf_counter() - t0
+            parse_cache_dir.mkdir(parents=True, exist_ok=True)
+            parse_cache_file.write_text(
+                json.dumps({"blocks": docling_blocks_map, "timings": docling_timings}, ensure_ascii=False),
+                encoding="utf-8",
+            )
 
     all_chunks: List[Dict[str, Any]] = []
     per_doc_stats: List[Dict[str, Any]] = []
@@ -240,6 +307,8 @@ def run_ingest(config_path: Path) -> Path:
 
     for row, fpath in valid_docs:
         doc_id = row["doc_id"].strip()
+        doc_title = (row.get("title") or doc_id).strip()
+        source_org = (row.get("source_org") or "").strip()
         fmt = (row.get("format") or "pdf").strip().lower()
         language = (row.get("language") or "").strip() or "unknown"
         version_note = (row.get("version_note") or "").strip() or None
@@ -288,15 +357,31 @@ def run_ingest(config_path: Path) -> Path:
                 all_mixed_examples.append(tuple(pair))
 
         t0 = time.perf_counter()
-        doc_chunks = chunk_blocks(cleaned_blocks, doc_id=doc_id, chunker_cfg=chunker_cfg, counter=counter)
+        effective_chunker_cfg = dict(chunker_cfg)
+        if prepend_doc_title:
+            # Reserve token budget for contextual document header so index_text <= max_tokens_hard
+            sample_prefix = _build_doc_prefix(doc_title, source_org, " > ".join(["Раздел"] * 2))
+            prefix_budget = min(140, counter.count(sample_prefix) + 12)
+            body_hard = max(80, max_tokens_hard - prefix_budget)
+            effective_chunker_cfg["max_tokens_hard"] = body_hard
+            if "chunk_size" in effective_chunker_cfg:
+                effective_chunker_cfg["chunk_size"] = min(int(effective_chunker_cfg["chunk_size"]), body_hard)
+        doc_chunks = chunk_blocks(cleaned_blocks, doc_id=doc_id, chunker_cfg=effective_chunker_cfg, counter=counter)
         t_chunk += time.perf_counter() - t0
 
-        # Assert hard limit at ingest time
+        # Build index_text (when prepend_doc_title=True) and assert hard limit at ingest time
         for ch in doc_chunks:
-            if ch["n_tokens"] > max_tokens_hard:
+            if prepend_doc_title:
+                idx_txt, n_tok_idx = _apply_prepend_title(ch, doc_title, source_org, max_tokens_hard, counter)
+                ch["index_text"] = idx_txt
+                ch["n_tokens_index"] = n_tok_idx
+            else:
+                ch["index_text"] = None
+                ch["n_tokens_index"] = ch["n_tokens"]
+            if ch["n_tokens"] > max_tokens_hard or ch["n_tokens_index"] > max_tokens_hard:
                 raise RuntimeError(
                     f"Hard token limit violated in {doc_id}/{ch['chunk_id']}: "
-                    f"{ch['n_tokens']} > {max_tokens_hard}"
+                    f"text={ch['n_tokens']}, index={ch['n_tokens_index']} > {max_tokens_hard}"
                 )
 
         chunker_label = (
@@ -320,6 +405,9 @@ def run_ingest(config_path: Path) -> Path:
                 "language": language,
                 "text": ch["text"],
                 "n_tokens": ch["n_tokens"],
+                "index_text": ch["index_text"],
+                "n_tokens_index": ch["n_tokens_index"],
+                "prepend_doc_title": prepend_doc_title,
                 "block_type": ch["block_type"],
                 "row_split": bool(ch.get("row_split", False)),
                 "parser": effective_parser,
@@ -375,6 +463,8 @@ def run_ingest(config_path: Path) -> Path:
 
     meta = {
         "run_id": run_id,
+        "corpus_version": corpus_version,
+        "prepend_doc_title": prepend_doc_title,
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "git_commit": _get_git_commit(),
         "python_version": sys.version.split()[0],

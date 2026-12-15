@@ -37,7 +37,7 @@ def compute_corpus_cache_hash(chunks: List[Dict[str, Any]], model_name: str) -> 
         h.update(b"\x00")
         h.update(ch["chunk_id"].encode("utf-8"))
         h.update(b"\x01")
-        h.update(ch["text"].encode("utf-8"))
+        h.update((ch.get("index_text") or ch["text"]).encode("utf-8"))
     return h.hexdigest()[:16]
 
 
@@ -103,7 +103,7 @@ class DenseIndex:
         if self.device == "cuda":
             torch.cuda.reset_peak_memory_stats()
 
-        passages = [format_e5_passage(c["text"], self.model_name) for c in self.chunks]
+        passages = [format_e5_passage(c.get("index_text") or c["text"], self.model_name) for c in self.chunks]
         vecs = self.encoder.encode(
             passages,
             batch_size=self.batch_size,
@@ -147,6 +147,11 @@ class DenseIndex:
             convert_to_numpy=True,
             show_progress_bar=False,
         )
+        if self.device == "cuda":
+            self.peak_vram_mb = max(
+                self.peak_vram_mb,
+                round(torch.cuda.max_memory_allocated() / (1024 * 1024), 1),
+            )
         q_vec = np.ascontiguousarray(np.asarray(q_vec, dtype=np.float32))
         t_emb = (time.perf_counter() - t0) * 1000.0
 

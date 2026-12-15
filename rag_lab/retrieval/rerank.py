@@ -21,11 +21,11 @@ def _get_bge_m3(device: str):
     if key not in _RERANKER_CACHE:
         from sentence_transformers import CrossEncoder
 
-        automodel_args = {"torch_dtype": torch.float16} if device.startswith("cuda") else {}
+        model_kwargs = {"torch_dtype": torch.float16} if device.startswith("cuda") else {}
         _RERANKER_CACHE[key] = CrossEncoder(
             BGE_M3_MODEL,
             device=device,
-            automodel_args=automodel_args,
+            model_kwargs=model_kwargs,
             max_length=512,
         )
     return _RERANKER_CACHE[key]
@@ -64,7 +64,7 @@ def rerank_candidates(
         if device == "cuda":
             torch.cuda.reset_peak_memory_stats()
         ce = _get_bge_m3(device)
-        pairs = [(query, chunks[idx]["text"]) for idx, _, _ in head]
+        pairs = [(query, chunks[idx].get("index_text") or chunks[idx]["text"]) for idx, _, _ in head]
         scores = ce.predict(pairs, batch_size=batch_size, show_progress_bar=False)
         if device == "cuda":
             peak_vram_mb = round(torch.cuda.max_memory_allocated() / (1024 * 1024), 1)
@@ -83,7 +83,10 @@ def rerank_candidates(
         from flashrank import RerankRequest
 
         ranker = _get_flashrank()
-        passages = [{"id": str(i), "text": chunks[idx]["text"]} for i, (idx, _, _) in enumerate(head)]
+        passages = [
+            {"id": str(i), "text": chunks[idx].get("index_text") or chunks[idx]["text"]}
+            for i, (idx, _, _) in enumerate(head)
+        ]
         rr = ranker.rerank(RerankRequest(query=query, passages=passages))
         rescored = []
         for item in rr:

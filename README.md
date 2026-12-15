@@ -45,11 +45,24 @@ foreach ($c in @(
 # 5. Быстрые юнит-тесты
 pytest -v tests/test_ingest.py
 
-# 6. Генерация черновика золотого набора (требует $env:OPENAI_API_KEY)
-python scripts/make_goldset_draft.py --config configs/goldset_draft.yaml --pilot 5
+# 6. Генерация черновика золотого набора (v1.1)
+python scripts/make_goldset_draft.py --config configs/goldset_draft.yaml --pilot 8
 python scripts/make_goldset_draft.py --config configs/goldset_draft.yaml
 
 # 7. Локальная страница ревью золотого набора (без внешних зависимостей)
 python -m eval.review.serve
-# Откройте http://127.0.0.1:8765 в браузере
+# Откройте http://127.0.0.1:8765 в браузере (горячие клавиши A/R/E/N/P/F, экспорт eval/goldset_reviewed.jsonl)
+
+# 8. Запуск плана экспериментов P1–P7 (окружение .venv-retrieval)
+# Зафиксировать SHA-256 проверенного набора и прогнать подтверждающие сравнения (split=test):
+.\.venv-retrieval\Scripts\python.exe scripts/run_experiments.py --plan configs/experiments/exp_plan_v1.yaml --goldset eval/goldset_reviewed.jsonl --freeze
+# Отладочный прогон на smoke_goldset.jsonl:
+.\.venv-retrieval\Scripts\python.exe scripts/run_experiments.py --plan configs/experiments/exp_plan_v1.yaml --goldset eval/smoke_goldset.jsonl --debug
+
+# 9. Облачная базовая линия OpenAI file_search (Responses API, временный vector store с автоудалением)
+.\.venv\Scripts\python.exe -m rag_lab.baselines.openai_file_search --goldset eval/goldset_reviewed.jsonl --split test --exp-id openai_file_search_test
 ```
+
+## Примечание по данным и облачному API (OpenAI `file_search`)
+
+Документы корпуса взяты из открытых публичных источников с пометкой `research use only, do not redistribute` (см. `corpus/manifest.csv`). Передача документов в OpenAI Files / Vector Stores API выполняется **исключительно в рамках воспроизводимого эксперимента** по сравнению облачного и локального RAG; создаваемый vector store является временным и автоматически удаляется вместе со всеми загруженными файлами в блоке `finally` сразу после завершения прогона.
