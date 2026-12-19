@@ -137,6 +137,8 @@ class RAGServiceState:
         self.full_engine: Any = None
         self.retriever_backend: str = "bm25_pre_filtered"
         self.warmed_up: bool = False
+        self.reranker_warmed_up: bool = False
+        self.reranker_warmup_ms: Optional[float] = None
         self._load()
 
     def _load(self) -> None:
@@ -168,7 +170,14 @@ class RAGServiceState:
                 from rag_lab.retrieval.search import RetrievalEngine
 
                 rcfg = yaml.safe_load((ROOT / DEFAULT_RETRIEVAL_CFG).read_text(encoding="utf-8"))
+                rerank_dev = os.environ.get("RAG_LAB_RERANKER_DEVICE", "").strip().lower()
+                if rerank_dev in ("cpu", "cuda") and isinstance(rcfg.get("reranker"), dict):
+                    rcfg["reranker"]["device"] = rerank_dev
                 self.full_engine = RetrievalEngine(self.ingest_run, rcfg)
+                t_wu = time.perf_counter()
+                self.full_engine.search("warmup probe query", top_k=5)
+                self.reranker_warmed_up = True
+                self.reranker_warmup_ms = round((time.perf_counter() - t_wu) * 1000.0, 1)
                 self.retriever_backend = f"full:{DEFAULT_RETRIEVAL_CFG}"
             except Exception:
                 self.full_engine = None

@@ -6,7 +6,8 @@
 #>
 param(
     [ValidateSet("local", "hybrid", "cloud")]
-    [string]$Mode = "local"
+    [string]$Mode = "local",
+    [switch]$AvatarOn
 )
 
 $ErrorActionPreference = "Stop"
@@ -31,9 +32,14 @@ $AvaraPy = Join-Path $AvaraMain "backend\.venv\Scripts\python.exe"
 
 $env:RAG_LAB_DEFAULT_MODE = $Mode
 if ($Mode -eq "local") {
-    # Block C real-VRAM finding: on 8 GB RTX 3070 with Windows WDDM + Chrome 3D avatar (+844 MB),
-    # GPU reranker (+1532 MB) causes Ollama gemma4:e2b HTTP 503; CPU reranker (0 MB VRAM) is default for local.
-    $env:RAG_LAB_RERANKER_DEVICE = "cpu"
+    if ($AvatarOn) {
+        # With 3D avatar ON (+844 MB WebGL VRAM), keep CPU reranker (0 MB VRAM, 5.16 GB peak, 30/30).
+        $env:RAG_LAB_RERANKER_DEVICE = "cpu"
+    } else {
+        # Mission 6: with 3D avatar OFF (default) and startup reranker warmup, GPU reranker passed
+        # 2x 30/30 runs at 6.69/6.66 GB <= 7.0 GB (e2e_ttft p50 = 278.2/288.6 ms).
+        $env:RAG_LAB_RERANKER_DEVICE = "cuda"
+    }
 }
 Write-Host "[kiosk-demo] Starting rag_lab FastAPI service on http://127.0.0.1:8090 (mode=$Mode, reranker_device=$($env:RAG_LAB_RERANKER_DEVICE))..." -ForegroundColor Cyan
 $pRag = Start-Process -FilePath $RagPy `

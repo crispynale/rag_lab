@@ -90,6 +90,29 @@ def main() -> int:
     led = summarize_ledger()
     checks.append(("results/cost_ledger.jsonl :: api_calls > records", led["total_api_calls"] > led["total_records"] >= 49, f"records={led['total_records']}, api_calls={led['total_api_calls']}, cost=${led['total_cost_usd']:.4f}"))
 
+    # 8. Mission 6 unified latency definitions & cross-doc consistency
+    lat = _load_json("results/m6/canonical_latencies.json")["canonical_numbers"]
+    wu = _load_json("results/m6/gpu_warmup_3x30q.json")["runs"]
+    r1_e2e_ttft = f"{wu['avatar_off_run1']['e2e_ttft_p50_ms']:.1f}"
+    r2_e2e_ttft = f"{wu['avatar_off_run2']['e2e_ttft_p50_ms']:.1f}"
+    r1_e2e_tot = f"{wu['avatar_off_run1']['e2e_total_p50_ms']:,.1f}".replace(",", " ")
+    av_on_e2e = f"{lat['local_avatar_on_cpu_rerank']['e2e_ttft_p50_ms']:,.1f}".replace(",", " ")
+    vk_tot = f"{lat['hybrid_voice_kiosk_gpt6']['e2e_total_p50_ms']:,.1f}".replace(",", " ")
+    edge_ttfa = f"{lat['tts_edge_ru_20']['tts_ttfa_p50_ms']:,.1f}".replace(",", " ")
+    sapi_ttfa = f"{lat['tts_sapi5_irina_20']['tts_ttfa_p50_ms']:.1f}"
+
+    for doc_rel in ("docs/metrics_definitions.md", "docs/kiosk_runbook.md", "docs/results_final.md", "docs/DEFENSE_START_HERE.md", "docs/defense_qa.md", "docs/supervisor_brief.md", "docs/chapter_drafts/03_results.md"):
+        check_substr(doc_rel, "GPU warmup e2e_ttft_p50_ms (Run 1)", r1_e2e_ttft)
+    for doc_rel in ("docs/metrics_definitions.md", "docs/kiosk_runbook.md", "docs/results_final.md", "docs/DEFENSE_START_HERE.md", "docs/defense_qa.md", "docs/supervisor_brief.md", "docs/chapter_drafts/03_results.md"):
+        check_substr(doc_rel, "Avatar-ON CPU e2e_ttft_p50_ms", av_on_e2e)
+    check_substr("docs/metrics_definitions.md", "GPU warmup e2e_ttft_p50_ms (Run 2)", r2_e2e_ttft)
+    check_substr("docs/metrics_definitions.md", "GPU warmup e2e_total_p50_ms (Run 1)", r1_e2e_tot)
+    check_substr("docs/metrics_definitions.md", "Hybrid voice_kiosk e2e_total_p50_ms", vk_tot)
+    check_substr("docs/metrics_definitions.md", "Edge-TTS tts_ttfa_p50_ms", edge_ttfa)
+    check_substr("docs/metrics_definitions.md", "SAPI5 tts_ttfa_p50_ms", sapi_ttfa)
+    check_substr("docs/results_final.md", "Preliminary unanswerable marker", "предварительные")
+    check_substr("docs/limitations_statement_ru.md", "Coarse vs subtle errors caveat", "не отражают тонкие")
+
     failed = [c for c in checks if not c[1]]
     for name, ok, info in checks:
         mark = "OK" if ok else "FAIL"
