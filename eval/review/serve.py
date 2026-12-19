@@ -159,12 +159,12 @@ class ReviewState:
                 if k in d:
                     item[k] = d[k]
             item.setdefault("alt_evidence", [])
-            p1 = self.passages.get(d.get("source_passage_id", ""))
-            p2 = self.passages.get(d.get("source_passage_id_2", "")) if d.get("source_passage_id_2") else None
+            p1 = self.passages.get(d.get("source_passage_id") or "")
+            p2 = self.passages.get(d.get("source_passage_id_2") or "") if d.get("source_passage_id_2") else None
             doc_id = (
                 item["evidence"][0]["doc_id"]
                 if item.get("evidence")
-                else (p1["doc_id"] if p1 else d.get("source_passage_id", "").split("__")[0])
+                else (p1["doc_id"] if p1 else (d.get("source_passage_id") or "").split("__")[0])
             )
             meta = self.doc_meta.get(doc_id, {})
             item["_doc_id"] = doc_id
