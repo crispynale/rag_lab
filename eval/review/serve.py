@@ -458,6 +458,30 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(html)
             return
 
+        if parsed.path == "/final":
+            final_html = Path(__file__).resolve().parent / "final_session.html"
+            self._send_html(final_html.read_text(encoding="utf-8") if final_html.exists() else "<h1>final_session.html missing</h1>")
+            return
+
+        if parsed.path == "/api/final_state":
+            items = STATE.merged_items()
+            hq = [i for i in items if i.get("_queue_bucket") == "human_queue"]
+            au = [i for i in items if i.get("_queue_bucket") == "audit_sample"]
+            ja_path = ROOT / "eval" / "judge_audit.csv"
+            ja_rows = []
+            if ja_path.exists():
+                with ja_path.open("r", encoding="utf-8-sig", newline="") as f:
+                    for idx, r in enumerate(csv.DictReader(f)):
+                        r["_row_idx"] = idx
+                        ja_rows.append(r)
+            self._send_json({
+                "human_queue": hq,
+                "audit_sample": au,
+                "judge_audit": ja_rows,
+                "reasons": REJECTION_REASONS,
+            })
+            return
+
         if parsed.path == "/api/items":
             self._send_json({"items": STATE.merged_items(), "reasons": REJECTION_REASONS})
             return
@@ -505,6 +529,50 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/export":
             meta = STATE.export_reviewed()
             self._send_json({"status": "ok", "meta": meta})
+            return
+
+        if parsed.path == "/api/judge_audit_save":
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            ja_path = ROOT / "eval" / "judge_audit.csv"
+            if not ja_path.exists():
+                self._send_json({"status": "error", "error": "judge_audit.csv not found"}, status=404)
+                return
+            with ja_path.open("r", encoding="utf-8-sig", newline="") as f:
+                reader = csv.DictReader(f)
+                fieldnames = list(reader.fieldnames or [])
+                rows = list(reader)
+            idx = int(body.get("row_idx", -1))
+            if idx < 0 or idx >= len(rows):
+                self._send_json({"status": "error", "error": "invalid row_idx"}, status=400)
+                return
+            rows[idx]["human_correctness"] = str(body.get("human_correctness", ""))
+            rows[idx]["human_abstained"] = str(body.get("human_abstained", ""))
+            rows[idx]["human_note"] = str(body.get("human_note", ""))
+            with ja_path.open("w", encoding="utf-8-sig", newline="") as f:
+                w = csv.DictWriter(f, fieldnames=fieldnames)
+                w.writeheader()
+                w.writerows(rows)
+            self._send_json({"status": "ok", "row_idx": idx})
+            return
+
+        if parsed.path == "/api/finalize_session":
+            import subprocess, sys as _sys
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
+            meta = STATE.export_reviewed()
+            out_msgs = [f"Exported eval/goldset_reviewed.jsonl ({meta.get('total_accepted', 0)} items)"]
+            for sc in ("scripts/compute_validation_precision.py", "scripts/compute_judge_agreement.py"):
+                p = ROOT / sc
+                if p.exists():
+                    cp = subprocess.run([_sys.executable, str(p)], cwd=str(ROOT), capture_output=True, text=True)
+                    out_msgs.append(f"{sc}: exit={cp.returncode} {(cp.stdout or cp.stderr).strip()[:200]}")
+            rerun_cmd = [_sys.executable, str(ROOT / "scripts/rerun_on_reviewed.py")]
+            if not body.get("run_full", False):
+                rerun_cmd.append("--dry-run")
+            cp_r = subprocess.run(rerun_cmd, cwd=str(ROOT), capture_output=True, text=True)
+            out_msgs.append(f"rerun_on_reviewed: exit={cp_r.returncode} {(cp_r.stdout or cp_r.stderr).strip()[:240]}")
+            self._send_json({"status": "ok", "meta": meta, "logs": out_msgs})
             return
 
         self.send_error(404)

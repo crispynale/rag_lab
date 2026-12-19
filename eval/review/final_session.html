@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <title>rag_lab — Финальная сессия ручной верификации (/final)</title>
+  <style>
+    body { margin:0; font-family:Inter,Segoe UI,system-ui,sans-serif; background:#0f172a; color:#f8fafc; }
+    .wrap { max-width:1040px; margin:0 auto; padding:20px 16px 48px; }
+    .tabs { display:flex; gap:8px; margin-bottom:16px; flex-wrap:wrap; }
+    .tab { padding:8px 14px; border-radius:8px; border:1px solid #334155; background:#1e293b; color:#e2e8f0; cursor:pointer; font-weight:600; }
+    .tab.active { background:#0284c7; border-color:#0284c7; color:#fff; }
+    .card { background:#1e293b; border:1px solid #334155; border-radius:12px; padding:16px; margin-bottom:14px; }
+    .progress { font-size:13px; color:#94a3b8; margin-bottom:12px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; }
+    .quote { background:#0b1220; border-left:3px solid #38bdf8; padding:10px 12px; border-radius:6px; white-space:pre-wrap; font-size:13px; margin:8px 0; }
+    .btn { padding:8px 14px; border-radius:8px; border:none; cursor:pointer; font-weight:600; margin-right:6px; }
+    .btn-ok { background:#16a34a; color:#fff; }
+    .btn-mid { background:#d97706; color:#fff; }
+    .btn-err { background:#dc2626; color:#fff; }
+    .btn-nav { background:#334155; color:#f8fafc; }
+    .btn-fin { background:#7c3aed; color:#fff; float:right; }
+    .logbox { background:#020617; border:1px solid #334155; padding:10px; border-radius:8px; font-family:monospace; font-size:12px; white-space:pre-wrap; display:none; margin-top:12px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+    <h2 style="margin:0;">Финальная сессия верификации диссертации (<code>/final</code>)</h2>
+    <button class="btn btn-fin" onclick="finalizeSession()">Завершить и пересчитать</button>
+  </div>
+  <div class="progress" id="globalProgress">Загрузка...</div>
+  <div class="tabs">
+    <button class="tab active" id="tab-hq" onclick="switchTab('hq')">1. Спорные вопросы (human_queue)</button>
+    <button class="tab" id="tab-au" onclick="switchTab('au')">2. Случайный аудит (audit_sample, 60)</button>
+    <button class="tab" id="tab-ja" onclick="switchTab('ja')">3. Аудит судьи (judge_audit, 40)</button>
+  </div>
+  <div class="card" id="mainCard">Загрузка...</div>
+  <div style="font-size:12px;color:#94a3b8;">Горячие клавиши: <b>A</b>=принять / 1.0, <b>M</b>=0.5 (судья), <b>R</b>=отклонить / 0.0, <b>N</b>/→=следующий, <b>P</b>/←=предыдущий. Сохранение автоматическое после каждого действия.</div>
+  <div class="logbox" id="logBox"></div>
+</div>
+<script>
+let DATA = null;
+let TAB = 'hq';
+let IDX = { hq: 0, au: 0, ja: 0 };
+
+async function loadAll() {
+  const r = await fetch('/api/final_state');
+  DATA = await r.json();
+  render();
+}
+
+function switchTab(t) {
+  TAB = t;
+  document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + t).classList.add('active');
+  render();
+}
+
+function getList() {
+  if (!DATA) return [];
+  return TAB === 'hq' ? DATA.human_queue : (TAB === 'au' ? DATA.audit_sample : DATA.judge_audit);
+}
+
+function updateGlobalProgress() {
+  const hqDone = DATA.human_queue.filter(x => x.review_status && x.review_status !== 'pending').length;
+  const auDone = DATA.audit_sample.filter(x => x.review_status && x.review_status !== 'pending').length;
+  const jaDone = DATA.judge_audit.filter(x => x.human_correctness !== '').length;
+  const rem = (DATA.human_queue.length - hqDone) + (DATA.audit_sample.length - auDone) + (DATA.judge_audit.length - jaDone);
+  const estMin = Math.max(1, Math.round(rem * 0.45));
+  document.getElementById('globalProgress').innerHTML =
+    `<span>Очередь: <b>${hqDone}/${DATA.human_queue.length}</b> · Аудит: <b>${auDone}/${DATA.audit_sample.length}</b> · Судья: <b>${jaDone}/${DATA.judge_audit.length}</b></span>` +
+    `<span>Осталось: <b>${rem}</b> (~${estMin} мин)</span>`;
+}
+
+function render() {
+  updateGlobalProgress();
+  const list = getList();
+  const box = document.getElementById('mainCard');
+  if (!list.length) { box.innerHTML = 'Нет записей в этой вкладке.'; return; }
+  const i = Math.max(0, Math.min(IDX[TAB], list.length - 1));
+  IDX[TAB] = i;
+  const it = list[i];
+
+  if (TAB === 'ja') {
+    box.innerHTML = `
+      <div style="font-size:12px;color:#94a3b8;">Запись ${i+1}/${list.length} · q_id=${it.q_id} · answerable=${it.answerable} · ваша оценка: <b>${it.human_correctness || 'не выставлена'}</b></div>
+      <h3 style="margin:8px 0;">${it.question}</h3>
+      <div><b>Эталонный ответ:</b> ${it.short_answer || '(неотвечаемый — должен отказать)'}</div>
+      <div class="quote"><b>Ответ системы:</b>\n${it.generated_answer}</div>
+      <div style="font-size:12px;color:#94a3b8;margin-bottom:10px;">Оценка LLM-судьи: corr=${it.judge_correctness}, abstained=${it.judge_abstained} — ${it.judge_reason}</div>
+      <div>
+        <button class="btn btn-ok" onclick="saveJudge(1.0, false)">1.0 Верно (A)</button>
+        <button class="btn btn-mid" onclick="saveJudge(0.5, false)">0.5 Частично (M)</button>
+        <button class="btn btn-err" onclick="saveJudge(0.0, false)">0.0 Неверно (R)</button>
+        <button class="btn btn-nav" onclick="saveJudge(1.0, true)">1.0 Верный отказ</button>
+        <button class="btn btn-nav" onclick="nav(-1)">← Пред (P)</button>
+        <button class="btn btn-nav" onclick="nav(1)">След (N) →</button>
+      </div>`;
+  } else {
+    const ev = (it.evidence && it.evidence[0]) ? it.evidence[0].quote : '(неотвечаемый вопрос)';
+    box.innerHTML = `
+      <div style="font-size:12px;color:#94a3b8;">Запись ${i+1}/${list.length} · ${it.q_id} · ${it.question_type} · ${it.language} · статус: <b>${it.review_status || 'pending'}</b></div>
+      <h3 style="margin:8px 0;">${it.question}</h3>
+      <div><b>Краткий ответ:</b> ${it.short_answer || '(нет — unanswerable)'}</div>
+      <div class="quote"><b>Цитата:</b>\n${ev}</div>
+      <div style="margin-top:12px;">
+        <button class="btn btn-ok" onclick="saveQ('accepted')">Принять (A)</button>
+        <button class="btn btn-err" onclick="saveQ('rejected')">Отклонить (R)</button>
+        <button class="btn btn-nav" onclick="nav(-1)">← Пред (P)</button>
+        <button class="btn btn-nav" onclick="nav(1)">След (N) →</button>
+      </div>`;
+  }
+}
+
+function nav(delta) {
+  const list = getList();
+  IDX[TAB] = Math.max(0, Math.min(list.length - 1, IDX[TAB] + delta));
+  render();
+}
+
+async function saveQ(status) {
+  const it = getList()[IDX[TAB]];
+  await fetch('/api/review', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ q_id: it.q_id, review_status: status, rejection_reason: status === 'rejected' ? 'другое' : '' })
+  });
+  it.review_status = status;
+  nav(1);
+}
+
+async function saveJudge(corr, abst) {
+  const it = getList()[IDX[TAB]];
+  await fetch('/api/judge_audit_save', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ row_idx: it._row_idx, human_correctness: corr, human_abstained: abst, human_note: '' })
+  });
+  it.human_correctness = String(corr);
+  it.human_abstained = String(abst);
+  nav(1);
+}
+
+async function finalizeSession() {
+  const lb = document.getElementById('logBox');
+  lb.style.display = 'block';
+  lb.textContent = 'Экспорт и расчёт метрик...';
+  const r = await fetch('/api/finalize_session', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ run_full: false }) });
+  const d = await r.json();
+  lb.textContent = (d.logs || []).join('\n');
+}
+
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  const k = e.key.toLowerCase();
+  if (k === 'n' || e.key === 'ArrowRight') nav(1);
+  else if (k === 'p' || e.key === 'ArrowLeft') nav(-1);
+  else if (k === 'a') TAB === 'ja' ? saveJudge(1.0, false) : saveQ('accepted');
+  else if (k === 'm' && TAB === 'ja') saveJudge(0.5, false);
+  else if (k === 'r') TAB === 'ja' ? saveJudge(0.0, false) : saveQ('rejected');
+});
+
+loadAll();
+</script>
+</body>
+</html>
