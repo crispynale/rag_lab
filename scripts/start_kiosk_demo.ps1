@@ -30,7 +30,12 @@ $RagPy = Join-Path $RagRoot ".venv\Scripts\python.exe"
 $AvaraPy = Join-Path $AvaraMain "backend\.venv\Scripts\python.exe"
 
 $env:RAG_LAB_DEFAULT_MODE = $Mode
-Write-Host "[kiosk-demo] Starting rag_lab FastAPI service on http://127.0.0.1:8090 (mode=$Mode)..." -ForegroundColor Cyan
+if ($Mode -eq "local") {
+    # Block C real-VRAM finding: on 8 GB RTX 3070 with Windows WDDM + Chrome 3D avatar (+844 MB),
+    # GPU reranker (+1532 MB) causes Ollama gemma4:e2b HTTP 503; CPU reranker (0 MB VRAM) is default for local.
+    $env:RAG_LAB_RERANKER_DEVICE = "cpu"
+}
+Write-Host "[kiosk-demo] Starting rag_lab FastAPI service on http://127.0.0.1:8090 (mode=$Mode, reranker_device=$($env:RAG_LAB_RERANKER_DEVICE))..." -ForegroundColor Cyan
 $pRag = Start-Process -FilePath $RagPy `
     -ArgumentList "-m", "uvicorn", "rag_lab.service.app:app", "--host", "127.0.0.1", "--port", "8090" `
     -WorkingDirectory $RagRoot -PassThru -WindowStyle Minimized
