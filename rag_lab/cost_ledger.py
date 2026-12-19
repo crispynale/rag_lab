@@ -9,8 +9,8 @@ from typing import Any, Dict
 
 ROOT = Path(__file__).resolve().parent.parent
 LEDGER_PATH = ROOT / "results" / "cost_ledger.jsonl"
-MISSION_BUDGET_USD = 5.0
-STOP_THRESHOLD_USD = 4.0  # 80% of $5.00
+MISSION_BUDGET_USD = 8.48   # $0.48 Mission 1 + $8.00 Mission 2
+STOP_THRESHOLD_USD = 6.88   # $0.48 + 80% of $8.00 ($6.40)
 
 
 def get_cumulative_cost_usd() -> float:

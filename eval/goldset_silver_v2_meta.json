@@ -1,0 +1,30 @@
+{
+  "created_at": "2026-12-19T10:51:08.005400+00:00",
+  "sha256": "7bcdcdd65cb600ee1d4ac3d0d7c57820a057ca15d5dc13dd99c72c4aaf4b6428",
+  "v1_count": 164,
+  "new_candidates_screened": 223,
+  "new_dual_accepted": 186,
+  "new_inter_validator_agreement": 0.8565,
+  "total_count": 351,
+  "by_split": {
+    "test": 235,
+    "dev": 116
+  },
+  "by_lang": {
+    "en": 133,
+    "ru": 218
+  },
+  "by_type": {
+    "table_lookup": 11,
+    "multi_section": 13,
+    "factoid": 141,
+    "procedural": 49,
+    "cross_lingual": 48,
+    "definition": 36,
+    "unanswerable": 53
+  },
+  "by_unans_kind": {
+    "in_corpus_hard": 28,
+    "out_of_corpus": 25
+  }
+}

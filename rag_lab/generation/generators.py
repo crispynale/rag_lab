@@ -49,9 +49,16 @@ class OpenAIGenerator:
             kwargs["temperature"] = 0.0
             kwargs["max_tokens"] = max_tokens
         else:
-            kwargs["max_completion_tokens"] = max(512, max_tokens)
+            kwargs["max_completion_tokens"] = max(1536, max_tokens)
 
-        resp = self.client.chat.completions.create(**kwargs)
+        try:
+            resp = self.client.chat.completions.create(**kwargs)
+        except Exception as exc:
+            if "max_tokens" in str(exc) and "max_completion_tokens" in kwargs:
+                kwargs["max_completion_tokens"] = 3072
+                resp = self.client.chat.completions.create(**kwargs)
+            else:
+                raise
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         text = (resp.choices[0].message.content or "").strip()
         usage = getattr(resp, "usage", None)
