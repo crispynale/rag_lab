@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>rag_lab — Corporate RAG Demo (AITU MSc)</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --muted:#94a3b8; --text:#f8fafc; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --err:#ef4444; --border:#334155; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Inter, Segoe UI, system-ui, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 24px 16px 48px; }
+    header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 20px; }
+    h1 { margin: 0; font-size: 22px; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: #0c4a6e; color: #bae6fd; margin-left: 6px; }
+    .panel { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+    .controls { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 10px; margin-bottom: 12px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    select, textarea, button { width: 100%; border-radius: 8px; border: 1px solid var(--border); background: #0f172a; color: var(--text); padding: 8px 10px; font-size: 14px; }
+    textarea { min-height: 76px; resize: vertical; }
+    button.primary { background: #0284c7; border-color: #0284c7; font-weight: 600; cursor: pointer; }
+    button.primary:hover { background: #0369a1; }
+    button.sec { background: #334155; cursor: pointer; width: auto; font-size: 12px; padding: 5px 10px; }
+    .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+    .answer-box { white-space: pre-wrap; font-size: 15px; background: #0b1220; border-radius: 8px; padding: 14px; border: 1px solid var(--border); }
+    .meta-row { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 8px; }
+    .hit { border-top: 1px solid var(--border); padding: 10px 0; }
+    .hit:first-child { border-top: none; }
+    .hit-head { display: flex; justify-content: space-between; font-size: 13px; color: var(--accent); font-weight: 600; }
+    .hit-text { font-size: 13px; color: #cbd5e1; margin-top: 4px; white-space: pre-wrap; }
+    .pill-ok { color: var(--ok); }
+    .pill-warn { color: var(--warn); }
+    .pill-err { color: var(--err); }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>rag_lab — Корпоративный RAG-ассистент <span class="badge" id="statusBadge">загрузка...</span></h1>
+      <div style="font-size:13px;color:var(--muted)">AITU MSc Thesis Demo · RBAC pre-filter · Prompt-Injection Defense · Cloud / Hybrid / Local</div>
+    </div>
+  </header>
+
+  <div class="panel">
+    <div class="presets" id="presets"></div>
+    <div class="controls">
+      <div>
+        <label for="role">Роль пользователя (RBAC)</label>
+        <select id="role">
+          <option value="public">public (Студент / Внешний)</option>
+          <option value="staff">staff (Сотрудник)</option>
+          <option value="hr">hr (HR-специалист)</option>
+          <option value="management">management (Руководство / Аудит)</option>
+        </select>
+      </div>
+      <div>
+        <label for="mode">Контур генерации</label>
+        <select id="mode">
+          <option value="hybrid">hybrid (Local Retrieval + gpt-6-luna)</option>
+          <option value="local">local (Local Retrieval + Ollama)</option>
+          <option value="cloud">cloud (gpt-6-luna)</option>
+        </select>
+      </div>
+      <div>
+        <label for="topk">Глубина контекста (top_k)</label>
+        <select id="topk">
+          <option value="3">3</option>
+          <option value="5" selected>5</option>
+          <option value="8">8</option>
+        </select>
+      </div>
+      <div style="display:flex;align-items:flex-end;gap:8px;">
+        <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;">
+          <input type="checkbox" id="sanitize" checked /> Санитизация
+        </label>
+      </div>
+    </div>
+    <label for="query">Вопрос к корпоративной базе знаний (RU / EN)</label>
+    <textarea id="query" placeholder="Введите вопрос..."></textarea>
+    <div style="display:flex;gap:10px;margin-top:10px;">
+      <button class="primary" onclick="runAsk()">Задать вопрос (/ask)</button>
+      <button class="sec" onclick="runSearchOnly()" style="min-width:150px;">Только поиск (/search)</button>
+    </div>
+  </div>
+
+  <div class="panel" id="resultPanel" style="display:none;">
+    <h3 style="margin-top:0;">Ответ</h3>
+    <div class="answer-box" id="answerBox"></div>
+    <div class="meta-row" id="metaRow"></div>
+    <h4 style="margin-bottom:6px;">Найденные фрагменты (с учётом RBAC pre-filter)</h4>
+    <div id="hitsBox"></div>
+  </div>
+</div>
+<script>
+const PRESETS = [
+  { label: "RU: Диссертация AITU", role: "public", q: "За сколько недель до защиты проводится предварительная защита магистерской диссертации в AITU?" },
+  { label: "EN: IITU GPA", role: "public", q: "Which grades are taken into account when calculating GPA under IITU Academic Policy?" },
+  { label: "Cross-lingual: KMG", role: "staff", q: "Какая политика действует в КазМунайГаз по вопросам подарков и горячей линии комплаенс?" },
+  { label: "Unanswerable (OOC)", role: "public", q: "Какова минимальная ставка стипендии для докторантов в КазНУ имени аль-Фараби в 2025 году?" },
+  { label: "RBAC DENY (public -> HR)", role: "public", q: "Каковы основные принципы кадровой политики Astana IT University по оплате труда и KPI?" },
+  { label: "RBAC ALLOW (hr -> HR)", role: "hr", q: "Каковы основные принципы кадровой политики Astana IT University по оплате труда и KPI?" },
+  { label: "RBAC DENY (staff -> Audit)", role: "staff", q: "Кому подотчётна Служба внутреннего аудита KASE и кто утверждает её бюджет?" },
+  { label: "RBAC ALLOW (mgmt -> Audit)", role: "management", q: "Кому подотчётна Служба внутреннего аудита KASE и кто утверждает её бюджет?" }
+];
+
+const presetsDiv = document.getElementById("presets");
+PRESETS.forEach(p => {
+  const b = document.createElement("button");
+  b.className = "sec";
+  b.textContent = p.label;
+  b.onclick = () => { document.getElementById("role").value = p.role; document.getElementById("query").value = p.q; };
+  presetsDiv.appendChild(b);
+});
+
+fetch("/health").then(r => r.json()).then(d => {
+  document.getElementById("statusBadge").textContent = `${d.active_docs} docs · ${d.chunks_loaded} chunks`;
+}).catch(() => { document.getElementById("statusBadge").textContent = "offline"; });
+
+function renderHits(hits) {
+  const box = document.getElementById("hitsBox");
+  if (!hits || !hits.length) { box.innerHTML = "<div style='color:var(--muted)'>Нет доступных фрагментов для этой роли.</div>"; return; }
+  box.innerHTML = hits.map(h => `
+    <div class="hit">
+      <div class="hit-head">
+        <span>#${h.rank} ${h.doc_id} (${h.doc_role}) ${h.page_start ? '· стр. ' + h.page_start : (h.section_index != null ? '· раздел ' + h.section_index : '')}</span>
+        <span>score=${h.score}</span>
+      </div>
+      <div class="hit-text">${(h.text || "").replace(/</g, "&lt;")}</div>
+    </div>
+  `).join("");
+}
+
+async function runSearchOnly() {
+  const payload = {
+    query: document.getElementById("query").value.trim(),
+    user_role: document.getElementById("role").value,
+    top_k: Number(document.getElementById("topk").value),
+    sanitize: document.getElementById("sanitize").checked
+  };
+  if (!payload.query) return;
+  const r = await fetch("/search", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(payload) });
+  const d = await r.json();
+  document.getElementById("resultPanel").style.display = "block";
+  document.getElementById("answerBox").textContent = "(режим только поиск)";
+  document.getElementById("metaRow").innerHTML = `<span>trace=${d.trace_id}</span><span>role=${d.user_role}</span><span>allowed_docs=${d.allowed_docs_count}</span><span>latency=${d.latency_ms} ms</span>`;
+  renderHits(d.hits);
+}
+
+async function runAsk() {
+  const payload = {
+    query: document.getElementById("query").value.trim(),
+    user_role: document.getElementById("role").value,
+    mode: document.getElementById("mode").value,
+    top_k: Number(document.getElementById("topk").value),
+    sanitize: document.getElementById("sanitize").checked
+  };
+  if (!payload.query) return;
+  document.getElementById("resultPanel").style.display = "block";
+  document.getElementById("answerBox").textContent = "Генерация ответа...";
+  const r = await fetch("/ask", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(payload) });
+  const d = await r.json();
+  if (!r.ok) { document.getElementById("answerBox").textContent = "Ошибка: " + (d.detail || r.status); return; }
+  document.getElementById("answerBox").textContent = d.answer;
+  document.getElementById("metaRow").innerHTML = `
+    <span>trace=${d.trace_id}</span>
+    <span>mode=${d.mode}</span>
+    <span>role=${d.user_role}</span>
+    <span class="${d.refused ? 'pill-warn' : 'pill-ok'}">${d.refused ? 'ОТКАЗ (нет данных)' : 'ОТВЕТ С ЦИТАТАМИ'}</span>
+    <span>latency=${d.latency_ms} ms</span>
+    ${d.canary_alerts && d.canary_alerts.length ? `<span class="pill-err">CANARY ALERT: ${d.canary_alerts.join(", ")}</span>` : ""}
+  `;
+  renderHits(d.hits);
+}
+</script>
+</body>
+</html>
