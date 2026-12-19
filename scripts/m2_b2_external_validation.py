@@ -240,7 +240,7 @@ from pathlib import Path
 sys.path.insert(0, r"{ROOT}")
 from rag_lab.retrieval.search import RetrievalEngine
 from rag_lab.eval.matching import chunk_matches_evidence
-from rag_lab.eval.metrics import bootstrap_ci, compare_runs
+from rag_lab.eval.metrics import bootstrap_ci, compare_runs, holm_bonferroni
 
 v1_test = [json.loads(l) for l in Path(r"{ROOT / 'eval' / 'goldset_silver.jsonl'}").read_text(encoding="utf-8").splitlines() if l.strip()]
 v1_test = [q for q in v1_test if q.get("split") == "test" and q.get("answerable", True) and q.get("evidence")]
@@ -267,7 +267,7 @@ def eval_set(eng, cby, qs):
         r5 = 1.0 if (first_rank is not None and first_rank <= 5) else 0.0
         r10 = 1.0 if (first_rank is not None and first_rank <= 10) else 0.0
         mrr = (1.0 / first_rank) if (first_rank is not None and first_rank <= 10) else 0.0
-        rows.append({{"q_id": q["q_id"], "recall@5": r5, "recall@10": r10, "mrr@10": mrr, "lat_ms": tr.get("total_ms", 0.0)}})
+        rows.append({{"q_id": str(q["q_id"]).strip(), "answerable": True, "recall@5": r5, "recall@10": r10, "mrr@10": mrr, "lat_ms": tr.get("total_ms", 0.0)}})
     return {{
         "n": len(rows),
         "recall@5": bootstrap_ci([r["recall@5"] for r in rows], seed=42),
@@ -293,13 +293,20 @@ for name, ing, rcfg_p in configs:
     print(f"[{{name}}] v1 R@5={{r_v1['recall@5']['mean']:.3f}} MRR={{r_v1['mrr@10']['mean']:.3f}} | v2_ext R@5={{r_v2['recall@5']['mean']:.3f}} MRR={{r_v2['mrr@10']['mean']:.3f}} ({{r_v2['avg_ms']}}ms)", flush=True)
 
 # Paired bootstrap on external v2: title effect, reranker effect, and frozen_v1 vs center & avara_like
-for label, a_k, b_k in [
+cmp_specs = [
     ("title_effect_v2 (t1_rrf vs center_t0_rrf)", "center_t0_rrf", "t1_rrf"),
     ("reranker_effect_v2 (t0_rrf_bge vs center_t0_rrf)", "center_t0_rrf", "t0_rrf_bge"),
     ("frozen_v1_vs_center_v2", "center_t0_rrf", "t1_rrf_bge_frozen_v1"),
     ("frozen_v1_vs_avara_v2", "avara_like_t0", "t1_rrf_bge_frozen_v1"),
-]:
-    out["bootstrap_v2"][label] = compare_runs(perq_v2[a_k], perq_v2[b_k], metric="recall@5", n_boot=1000, seed=42)
+]
+raw_ps = []
+for label, a_k, b_k in cmp_specs:
+    res = compare_runs(perq_v2[a_k], perq_v2[b_k], metric="recall@5", n_boot=1000, seed=42)
+    out["bootstrap_v2"][label] = res
+    raw_ps.append(res["p_value"])
+adj_ps = holm_bonferroni(raw_ps)
+for (label, _, _), ph in zip(cmp_specs, adj_ps):
+    out["bootstrap_v2"][label]["p_holm"] = ph
 
 Path(r"{OUT_DIR / 'external_validation_results.json'}").write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
 """

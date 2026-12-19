@@ -65,10 +65,30 @@ def main() -> int:
     check_substr("docs/error_analysis.md", "Voice kiosk correctness", f"{b3['voice_kiosk_summary']['correctness_all']['mean']:.3f}")
     check_substr("docs/error_analysis.md", "Voice kiosk faithfulness", f"{b3['voice_kiosk_summary']['faithfulness_ans']['mean']:.3f}")
 
-    # 5. Phase D & Block 5 security
+    # 5. Phase D & Block 5 security + Mission 3 Block 1 exact binomial CIs
     sec_d = _load_json("results/report_security_2026-12-19/security_results.json")
     check_substr("docs/results_summary.md", "RBAC pre_filter public R@5", f"{sec_d['rbac']['pre_filter']['auth_public_recall@5']:.3f}")
     check_substr("docs/results_summary.md", "RBAC post_filter public R@5", f"{sec_d['rbac']['post_filter']['auth_public_recall@5']:.3f}")
+
+    sec_h = _load_json("results/m2_block5/security_hardening_results.json")
+    inj_d_hi = sec_h["injection_80"]["d_full_with_output_guard"]["asr"]["ci_high"]
+    checks.append(("results/m2_block5 :: 0/80 CI high > 0.04 (not [0,0])", inj_d_hi > 0.04, f"ci_high={inj_d_hi}"))
+    sec_doc = _read_doc("docs/security_hardening_report.md")
+    checks.append(("docs/security_hardening_report.md :: no degenerate [0.0%, 0.0%]", "[0.0%, 0.0%]" not in sec_doc, "must use exact binomial CI"))
+    check_substr("docs/security_hardening_report.md", "0/80 exact CI [0.0%, 4.5%]", "[0.0%, 4.5%]")
+    check_substr("docs/security_hardening_report.md", "0/150 RBAC exact CI [0.0%, 2.4%]", "[0.0%, 2.4%]")
+
+    # 6. Paired bootstrap n=68 and Holm correction on external validation
+    bv2 = ev.get("bootstrap_v2", {})
+    all_n68 = bool(bv2) and all(v.get("n") == 68 and "p_holm" in v for v in bv2.values())
+    checks.append(("results/m2_block2 :: paired bootstrap n=68 + p_holm", all_n68, f"ns={[v.get('n') for v in bv2.values()]}"))
+    check_substr("docs/external_validation.md", "Holm p_holm column", "p_holm")
+
+    # 7. Cost ledger integrity (records vs api_calls)
+    sys.path.insert(0, str(ROOT))
+    from rag_lab.cost_ledger import summarize_ledger
+    led = summarize_ledger()
+    checks.append(("results/cost_ledger.jsonl :: api_calls > records", led["total_api_calls"] > led["total_records"] >= 49, f"records={led['total_records']}, api_calls={led['total_api_calls']}, cost=${led['total_cost_usd']:.4f}"))
 
     failed = [c for c in checks if not c[1]]
     for name, ok, info in checks:
