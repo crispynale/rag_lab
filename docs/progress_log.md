@@ -1,0 +1,6 @@
+# Progress Log — `rag_lab` Thesis Mission (Phases A–G)
+
+| Фаза | Статус | Коммит / Тег | Ключевые артефакты | Расход API (фаза / нараст.) | Блокеры / Заметки |
+|---|---|---|---|---:|---|
+| Init | done | `498067b` | 22 active docs, 12 ingest runs (`c22_*`), `eval/goldset_draft.jsonl` (220 Qs), retrieval bench | $0.0000 / $0.0000 | Старт миссии (фазы A–G) |
+| A | done | `phase-A-done` | `eval/goldset_silver.jsonl` (164 Qs: 134 ans, 30 unans, 57 EN, dev=51, test=113), `eval/human_queue.jsonl` (30), `eval/audit_sample.jsonl` (60), `docs/validation_audit.md` (κ=0.4985), `docs/phase_A_review.md` | $0.0446 / $0.0446 | Все целевые пороги выполнены |

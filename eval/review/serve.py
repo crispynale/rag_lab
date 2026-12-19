@@ -138,6 +138,8 @@ class ReviewState:
         for rec in _load_jsonl(state_src):
             if rec.get("q_id"):
                 self.reviewed[rec["q_id"]] = rec
+        self.human_queue_ids = {r["q_id"] for r in _load_jsonl(EVAL_DIR / "human_queue.jsonl") if r.get("q_id")}
+        self.audit_sample_ids = {r["q_id"] for r in _load_jsonl(EVAL_DIR / "audit_sample.jsonl") if r.get("q_id")}
 
     def _quote_exists_in_doc(self, doc_id: str, quote: str) -> bool:
         qn = _norm_ws_lower(quote)
@@ -177,6 +179,10 @@ class ReviewState:
             item["_yes_candidates"] = grouped["yes_candidates"]
             item["_partial_candidates"] = grouped["partial_candidates"]
             item["_screening_tier"] = grouped["screening_tier"]
+            item["_queue_bucket"] = (
+                "human_queue" if qid in self.human_queue_ids
+                else ("audit_sample" if qid in self.audit_sample_ids else "other")
+            )
             if isinstance(item.get("screening"), dict):
                 scr = dict(item["screening"])
                 scr["other_valid_sources"] = grouped["yes_candidates"] + grouped["partial_candidates"]

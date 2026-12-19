@@ -1,0 +1,45 @@
+{
+  "created_at": "2026-12-19T08:12:23.470260+00:00",
+  "git_commit": "498067b",
+  "seed": 42,
+  "silver_sha256": "377e6fe204729311fcec230f7149202dc9547e92c42425b621c008ee54bb8467",
+  "audit_sample_sha256": "f738af6e87c2ebf021aa12d45c968ca3e96bfefa9aecdcac39959142c7070129",
+  "total_draft": 220,
+  "silver_total": 164,
+  "silver_answerable": 134,
+  "silver_unanswerable": 30,
+  "silver_auto_revised": 13,
+  "silver_with_alt_evidence": 23,
+  "alt_evidence_confirmed_entries": 32,
+  "human_queue_count": 30,
+  "auto_rejected_count": 26,
+  "audit_sample_count": 60,
+  "by_language": {
+    "en": 57,
+    "ru": 107
+  },
+  "by_question_type": {
+    "table_lookup": 11,
+    "multi_section": 13,
+    "factoid": 58,
+    "procedural": 22,
+    "cross_lingual": 22,
+    "definition": 8,
+    "unanswerable": 30
+  },
+  "by_split": {
+    "test": 113,
+    "dev": 51
+  },
+  "inter_validator": {
+    "agreement_3class": 0.8136,
+    "cohen_kappa_3class": 0.4985,
+    "agreement_binary_accept": 0.8136,
+    "cohen_kappa_binary_accept": 0.4598
+  },
+  "targets_met": {
+    "answerable_ge_120": true,
+    "en_ge_35": true,
+    "unanswerable_ge_15": true
+  }
+}
