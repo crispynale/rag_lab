@@ -1,0 +1,22 @@
+# Черновик раздела 1: Методология исследования
+
+## 1.1. Постановка задачи и исследовательские вопросы
+Корпоративные голосовые ИИ-ассистенты (на примере платформы 3D-аватара AVARA) в университетах и компаниях Казахстана работают с разноязычными нормативными документами (RU/EN, частично KK), жёсткими требованиями к разграничению доступа (RBAC) и ограниченным локальным оборудованием (рабочая станция класса RTX 3070 8 GB VRAM). Исследование структурировано вокруг трёх вопросов:
+- **RQ1 (Поиск):** каков раздельный и совместный вклад парсинга PDF, контекстного заголовка чанка (`prepend_doc_title`), гибридного поиска (BM25 + Dense RRF) и многоязычного кросс-энкодера (`bge-reranker-v2-m3`) в качество извлечения доказательств?
+- **RQ2 (Контуры развёртывания):** как соотносятся облачный (`OpenAI file_search`), гибридный (`локальный поиск + gpt-6-luna`) и полностью локальный 8 ГБ контур (`Ollama`) по точности, достоверности (`faithfulness`), задержке (TTFT) и потреблению VRAM?
+- **RQ3 (Безопасность):** насколько эффективны фильтрация доступа до поиска (`RBAC pre_filter`) и многослойная защита от косвенных prompt-инъекций `(d_v2)` на облачных и локальных LLM, включая адаптивные атаки без триггерных слов?
+
+## 1.2. Протокол формирования корпуса и валидации наборов оценки
+1. **Корпус (`corpus/manifest.csv`):** собраны 42 активных публичных нормативных документа организаций РК (`v1`: 22 документа; `v2` внешняя проверка: +20 документов из 15 ранее не встречавшихся организаций). Документы с пометкой *internal use only* (например, `almau_academic_integrity_en`) переведены в статус `excluded` и полностью исключены из индексации и оценки. Для каждого активного файла зафиксирован `sha256`.
+2. **Разделение `dev`/`test` и двойная валидация:** все гиперпараметры (парсер, размер чанка, веса RRF, порог коротких запросов `N`, порог отказа `τ*`) подбираются строго на `dev` (`eval/goldset_silver.jsonl`, `dev=51`; `eval/goldset_silver_v2.jsonl`, `dev=116`); любая оценка на `test` (`test=113` / `test=235`) помечается как `post-hoc`. Каждый кандидат в серебряный набор проходит двойную слепую валидацию двумя моделями разных семейств (`gpt-6-luna` и `qwen2.5:7b`); для проверки независимости внешней выборки дополнительно сгенерированы 115 вопросов третьей моделью (**Gemini**, `eval/goldset_external_v2_independent.jsonl`, `n=101` принятых двумя другими моделями).
+3. **Контроль параметрических знаний и смещения судьи:** для исключения угадывания без поиска проведены 3 независимых прогона `no_context` (`results/m2_block1/hard_subset_summary.json`), выделившие трудное подмножество (`n=66`, `0/3` без контекста). Для контроля самопредпочтения (`self-preference bias`) LLM-судьи `gpt-6-luna` проведена слепая кросс-оценка независимым судьёй `qwen2.5:7b` на `n=150` ответах (`results/m2_block1/dual_judge_summary.json`).
+
+## 1.3. Статистическая методология (`rag_lab/eval/metrics.py`)
+- Для всех бинарных долей (`Recall@k`, `ASR`, утечки `RBAC`, доли отказов `Abstention Recall` / `FAR`, FP санитайзера) вычисляются **точные 95% биномиальные доверительные интервалы Клоппера–Пирсона** (исключающие вырожденные `[0, 0]` и `[1, 1]`).
+- Для непрерывных метрик (`MRR@10`, `nDCG@10`, `Correctness ∈ {0, 0.5, 1}`) используется перцентильный bootstrap (`2 000` ресэмплов, `seed=42`).
+- Сравнения систем на одних и тех же вопросах выполняются **парным bootstrap-тестом** с поправкой на множественное тестирование **Холма–Бонферрони (`p_holm`)**.
+
+---
+
+### English Summary (for Paper — Methodology)
+We design a rigorous, leakage-free evaluation methodology for secure multilingual corporate RAG over 42 public regulatory documents from Kazakhstan organizations (22 v1 + 20 unseen v2 organizations, strict exclusion of internal-use files). All hyperparameters and abstention thresholds are tuned exclusively on `dev` splits, while `test` and external v2 evaluations remain frozen (`post-hoc`). To prevent single-model bias, we validate QA benchmarks with dual cross-family models (`gpt-6-luna` + `qwen2.5:7b`), introduce a 101-question external benchmark authored by a third independent model family (Gemini), isolate a 66-question hard subset where parametric knowledge fails (`0/3` no-context), and audit LLM-as-Judge self-preference via blind cross-family judging (`n=150`). All binary proportions report exact Clopper–Pearson 95% confidence intervals, and all multi-comparison paired bootstrap tests apply Holm–Bonferroni correction.

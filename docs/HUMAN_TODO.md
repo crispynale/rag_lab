@@ -1,40 +1,25 @@
-# Список ручных действий для человека (`HUMAN_TODO.md`)
+# Краткий чек-лист действий человека перед защитой (`HUMAN_TODO.md`)
 
-Всё, что можно было выполнить автоматически, уже сделано и воспроизводится одной командой (`scripts/run_all.py`). Ниже — единый минимальный список действий, требующих человеческой экспертизы перед защитой диссертации.
+Всего **7 шагов** (~75 минут суммарно); всё остальное автоматизировано и зафиксировано в теге `thesis-v1.0`.
 
----
-
-## 1. Единая финальная сессия верификации (~45–60 минут)
-Запустите сервер ревью и откройте единую 3-вкладочную страницу `/final`:
-```powershell
-.\.venv\Scripts\python.exe -m eval.review.serve
-# Открыть в браузере: http://127.0.0.1:8765/final
-```
-Внутри одной сессии с горячими клавишами (`A`/`M`/`R`/`N`/`P`) и автосохранением:
-1. **Вкладка 1 (`human_queue`, 30 спорных вопросов, ~15 мин):** принять или отклонить спорные вопросы Фазы A.
-2. **Вкладка 2 (`audit_sample`, 60 случайных автопринятых, ~25 мин):** проверить точность автоматической двойной валидации.
-3. **Вкладка 3 (`judge_audit`, 40 случайных ответов, ~15 мин):** откалибровать LLM-судью (`gpt-6-luna` / `qwen2.5:7b`) против вашей оценки.
-4. Нажать **«Завершить и пересчитать»** (или запустить вручную):
+1. **Этап 1 (обязательный минимум, ~30 мин) — разметить 30 спорных + 40 случайных вопросов в `/final`:**
+   ```powershell
+   .\.venv\Scripts\python.exe -m eval.review.serve
+   # Открыть http://127.0.0.1:8765/final (режим «Минимум» включён по умолчанию; можно прервать и продолжить)
+   ```
+2. **Этап 2 (опционально, ~15 мин) — аудит LLM-судьи (`judge_audit`, 40 ответов):** в том же `/final` переключить режим на «Полный» и разметить вкладку «Этап 2: Судья».
+3. **Пересчитать таблицы «серебро → золото» (~2 мин):** нажать «Завершить и пересчитать» в `/final` или выполнить:
    ```powershell
    .\.venv\Scripts\python.exe scripts\compute_validation_precision.py
    .\.venv\Scripts\python.exe scripts\compute_judge_agreement.py
    .\.venv\Scripts\python.exe scripts\rerun_on_reviewed.py
    ```
-   После этого обновится `docs/results_summary_reviewed.md` («серебро → золото»), и в тексте диссертации можно заменить `validation_level="auto_dual (серебряный)"` на `human_reviewed`.
-
-## 2. Опционально: проверка пакета для ревью Claude (~5 минут)
-- Передайте файл `docs/review_package_for_claude.md` другому ИИ-ассистенту (Claude) и сохраните его замечания в `docs/claude_feedback/`.
-
-## 3. Проверка и слияние ветки AVARA (`thesis/rag-integration`, ~10 минут)
-1. Запустить сервис `rag_lab`: `.\scripts\start_service.ps1`
-2. Запустить AVARA из worktree `D:\Univesrity based\Self_Study\Programming\Antigravity\Avara_Widget-thesis-rag` (используя `..\Avara_Widget\backend\.venv\Scripts\python.exe -m uvicorn server:app --host 127.0.0.1 --port 8080`), выбрать «Провайдер RAG → Корпоративный RAG (rag_lab Thesis)» и проверить 2–3 сценария из `docs/demo_scenarios.md`.
-3. При готовности смержить по инструкции в `docs/avara_merge_guide.md`.
-
-## 4. Действия после переименования папки в `Avara_Widget` (см. `docs/change_audit.md`, ~5 минут)
-1. **Переподключить Chrome-расширение:** в `chrome://extensions/` удалить старую ссылку и загрузить распакованное расширение из `D:\Univesrity based\Self_Study\Programming\Antigravity\Avara_Widget-thesis-rag\dist-extension` (или `Avara_Widget\dist-extension` после слияния).
-2. **Обновить путь проекта в Codex / IDE:** если проект открывался из старой папки, переоткрыть `D:\Univesrity based\Self_Study\Programming\Antigravity\Avara_Widget`.
-3. **Опционально — пересоздать `Avara_Widget\backend\.venv`:** после переименования `.exe`-обёртки (`uvicorn.exe`, `pip.exe`) содержат старый путь; пока достаточно запускать `python.exe -m uvicorn` и `python.exe -m pip`, либо пересоздать venv.
-4. **Решить судьбу коммита `c5bb3e3` на `Avara_Widget/main`:** ветка `main` сейчас `ahead 1` относительно `origin/main` (1 строка в `ANTIGRAVITY_HANDOFF.md`) — решить, пушить ли его в `origin` или откатить.
-
-## 5. Организационные шаги для внедрения в AITU (после защиты)
-- Согласовать матрицу ролей `configs/security/roles.yaml` с ИТ-службой AITU и перевести `user_role` с клиентского селектора на серверный JWT/SSO.
+4. **Переподключить Chrome-расширение после переименования `Avara_Widget` (~2 мин):** в `chrome://extensions/` загрузить распакованное расширение из `D:\Univesrity based\Self_Study\Programming\Antigravity\Avara_Widget-thesis-rag\dist-extension`.
+5. **Запустить и визуально проверить киоск-демо (~5 мин):**
+   ```powershell
+   .\scripts\start_kiosk_demo.ps1 -Mode local
+   # Проверить http://127.0.0.1:8090/ и виджет AVARA (режим «Корпоративный RAG (rag_lab Thesis)»), затем:
+   .\scripts\stop_kiosk_demo.ps1
+   ```
+6. **Принять решение по Git `Avara_Widget` и Codex (~5 мин):** (а) обновить путь проекта в Codex/IDE на `Antigravity\Avara_Widget`, (б) решить, пушить ли коммит `c5bb3e3` в `origin/main` и когда мержить `thesis/rag-integration` (`docs/avara_merge_guide.md`), (в) при желании пересоздать `Avara_Widget\backend\.venv` (см. `docs/change_audit.md`).
+7. **Отправить научному руководителю `docs/supervisor_brief.md` и пакет `docs/review_package_for_claude.md` (~5 мин):** согласовать правки текста на основе черновиков в `docs/chapter_drafts/`.

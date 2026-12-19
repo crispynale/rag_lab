@@ -23,15 +23,19 @@
 </head>
 <body>
 <div class="wrap">
-  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
     <h2 style="margin:0;">Финальная сессия верификации диссертации (<code>/final</code>)</h2>
-    <button class="btn btn-fin" onclick="finalizeSession()">Завершить и пересчитать</button>
+    <div>
+      <button class="btn btn-nav" id="modeMinBtn" onclick="setMode('min')">Режим: Минимум (30+40, ~30 мин)</button>
+      <button class="btn btn-nav" id="modeFullBtn" onclick="setMode('full')">Полный (все этапы, ~60 мин)</button>
+      <button class="btn btn-fin" onclick="finalizeSession()">Завершить и пересчитать</button>
+    </div>
   </div>
   <div class="progress" id="globalProgress">Загрузка...</div>
   <div class="tabs">
-    <button class="tab active" id="tab-hq" onclick="switchTab('hq')">1. Спорные вопросы (human_queue)</button>
-    <button class="tab" id="tab-au" onclick="switchTab('au')">2. Случайный аудит (audit_sample, 60)</button>
-    <button class="tab" id="tab-ja" onclick="switchTab('ja')">3. Аудит судьи (judge_audit, 40)</button>
+    <button class="tab active" id="tab-hq" onclick="switchTab('hq')">Этап 1A: Спорные (30, ~12 мин)</button>
+    <button class="tab" id="tab-au" onclick="switchTab('au')">Этап 1B: Аудит (<span id="auCapLabel">40</span>, ~18 мин)</button>
+    <button class="tab" id="tab-ja" onclick="switchTab('ja')">Этап 2: Судья (40, ~15 мин)</button>
   </div>
   <div class="card" id="mainCard">Загрузка...</div>
   <div style="font-size:12px;color:#94a3b8;">Горячие клавиши: <b>A</b>=принять / 1.0, <b>M</b>=0.5 (судья), <b>R</b>=отклонить / 0.0, <b>N</b>/→=следующий, <b>P</b>/←=предыдущий. Сохранение автоматическое после каждого действия.</div>
@@ -40,12 +44,29 @@
 <script>
 let DATA = null;
 let TAB = 'hq';
+let MODE = (new URLSearchParams(location.search).get('mode') === 'full') ? 'full' : 'min';
 let IDX = { hq: 0, au: 0, ja: 0 };
+
+function setMode(m) {
+  MODE = m;
+  document.getElementById('modeMinBtn').style.background = (m === 'min') ? '#0284c7' : '#334155';
+  document.getElementById('modeFullBtn').style.background = (m === 'full') ? '#0284c7' : '#334155';
+  document.getElementById('auCapLabel').textContent = (m === 'min') ? '40 из 60' : '60';
+  document.getElementById('tab-ja').style.opacity = (m === 'min') ? '0.65' : '1.0';
+  render();
+}
 
 async function loadAll() {
   const r = await fetch('/api/final_state');
   DATA = await r.json();
-  render();
+  // Resume directly at first pending item in each tab (supports interrupt & resume)
+  const pHq = DATA.human_queue.findIndex(x => !x.review_status || x.review_status === 'pending');
+  const pAu = DATA.audit_sample.findIndex(x => !x.review_status || x.review_status === 'pending');
+  const pJa = DATA.judge_audit.findIndex(x => !x.human_correctness);
+  if (pHq >= 0) IDX.hq = pHq;
+  if (pAu >= 0) IDX.au = pAu;
+  if (pJa >= 0) IDX.ja = pJa;
+  setMode(MODE);
 }
 
 function switchTab(t) {
@@ -55,20 +76,28 @@ function switchTab(t) {
   render();
 }
 
+function getAuditSlice() {
+  if (!DATA) return [];
+  return (MODE === 'min') ? DATA.audit_sample.slice(0, 40) : DATA.audit_sample;
+}
+
 function getList() {
   if (!DATA) return [];
-  return TAB === 'hq' ? DATA.human_queue : (TAB === 'au' ? DATA.audit_sample : DATA.judge_audit);
+  return TAB === 'hq' ? DATA.human_queue : (TAB === 'au' ? getAuditSlice() : DATA.judge_audit);
 }
 
 function updateGlobalProgress() {
+  const auList = getAuditSlice();
   const hqDone = DATA.human_queue.filter(x => x.review_status && x.review_status !== 'pending').length;
-  const auDone = DATA.audit_sample.filter(x => x.review_status && x.review_status !== 'pending').length;
+  const auDone = auList.filter(x => x.review_status && x.review_status !== 'pending').length;
   const jaDone = DATA.judge_audit.filter(x => x.human_correctness !== '').length;
-  const rem = (DATA.human_queue.length - hqDone) + (DATA.audit_sample.length - auDone) + (DATA.judge_audit.length - jaDone);
-  const estMin = Math.max(1, Math.round(rem * 0.45));
+  const remMin = (DATA.human_queue.length - hqDone) + (auList.length - auDone);
+  const remAll = remMin + (DATA.judge_audit.length - jaDone);
+  const rem = (MODE === 'min') ? remMin : remAll;
+  const estMin = rem === 0 ? 0 : Math.max(1, Math.round(rem * 0.45));
   document.getElementById('globalProgress').innerHTML =
-    `<span>Очередь: <b>${hqDone}/${DATA.human_queue.length}</b> · Аудит: <b>${auDone}/${DATA.audit_sample.length}</b> · Судья: <b>${jaDone}/${DATA.judge_audit.length}</b></span>` +
-    `<span>Осталось: <b>${rem}</b> (~${estMin} мин)</span>`;
+    `<span>Режим: <b>${MODE === 'min' ? 'МИНИМУМ (Этап 1)' : 'ПОЛНЫЙ (Этапы 1+2)'}</b> · Спорные: <b>${hqDone}/${DATA.human_queue.length}</b> · Аудит: <b>${auDone}/${auList.length}</b> · Судья (Этап 2): <b>${jaDone}/${DATA.judge_audit.length}</b></span>` +
+    `<span>Осталось в текущем режиме: <b>${rem}</b> (~${estMin} мин) · автосохранение включено</span>`;
 }
 
 function render() {
