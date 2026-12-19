@@ -1,0 +1,5 @@
+﻿NAME           ID              SIZE      MODIFIED     
+llama3.1:8b    46e0c10c039e    4.9 GB    6 hours ago     
+qwen2.5:3b     357c53fb659c    1.9 GB    6 hours ago     
+qwen2.5:7b     845dbda0ea48    4.7 GB    9 hours ago     
+gemma4:e2b     7fbdbf8f5e45    7.2 GB    8 months ago    

@@ -1,0 +1,8 @@
+{
+  "models--intfloat--multilingual-e5-small": [
+    "614241f622f53c4eeff9890bdc4f31cfecc418b3"
+  ],
+  "models--BAAI--bge-reranker-v2-m3": [
+    "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"
+  ]
+}

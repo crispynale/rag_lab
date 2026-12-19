@@ -31,7 +31,13 @@ def main() -> int:
     ret_py = ROOT / ".venv-retrieval" / "Scripts" / "python.exe"
 
     if args.quick:
-        base_tests = ["tests/test_ingest.py", "tests/test_security.py", "tests/test_security_property.py"]
+        base_tests = [
+            "tests/test_ingest.py",
+            "tests/test_security.py",
+            "tests/test_security_property.py",
+            "tests/test_statistical_hygiene.py",
+            "tests/test_versioning_and_weak_spots.py",
+        ]
         if (ROOT / "data" / "chunks").exists():
             base_tests.append("tests/test_service.py")
         else:
