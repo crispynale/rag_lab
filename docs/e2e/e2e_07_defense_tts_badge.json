@@ -1,0 +1,14 @@
+{
+  "answer": "[Голосовой вывод]: Предварительная защита магистерской диссертации проводится за четыре недели до защиты.",
+  "meta": "trace=15b3a6f3ffbf\nmode=hybrid (gpt-6-luna)\nrole=public\nОТВЕТ\nretrieval=2.5ms · gen=1013.7ms · total=1018.5ms",
+  "tts_badge": "озвучка недоступна (тайм-аут 5 с)",
+  "tts_badge_visible": true,
+  "hits_head": [
+    "[C1] aitu_master_thesis_grading_ru (роль: public) · стр. 3\nscore=43.8055",
+    "[C2] aitu_master_thesis_grading_ru (роль: public) · стр. 3\nscore=26.5214",
+    "[C3] aitu_bachelor_thesis_grading_ru (роль: public) · стр. 3\nscore=24.1551",
+    "[C4] aitu_master_thesis_grading_ru (роль: public) · стр. 5\nscore=23.5451",
+    "[C5] aitu_academic_policy_ru (роль: public) · стр. 24\nscore=20.9309"
+  ],
+  "immediate_text_rendered": true
+}

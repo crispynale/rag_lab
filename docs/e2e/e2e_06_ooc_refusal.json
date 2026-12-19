@@ -1,0 +1,12 @@
+{
+  "status_badge": "42 docs · 1446 chunks · bm25_pre_filtered",
+  "answer": "В предоставленных документах нет ответа на этот вопрос.",
+  "meta": "trace=e8199268a84a\nmode=hybrid (gpt-6-luna)\nrole=public\nОТКАЗ\nretrieval=2.2ms · gen=1109.8ms · total=1114.7ms",
+  "hits_head": [
+    "[C1] antikor_national_report_2021_ru (роль: public)\nscore=17.7823",
+    "[C2] antikor_national_report_2024_ru (роль: public)\nscore=10.3268",
+    "[C3] aitu_academic_policy_ru (роль: public) · стр. 22\nscore=9.8215",
+    "[C4] aitu_academic_policy_ru (роль: public) · стр. 20\nscore=8.5527",
+    "[C5] aitu_academic_policy_ru (роль: public) · стр. 27\nscore=8.0909"
+  ]
+}

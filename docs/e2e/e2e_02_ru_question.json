@@ -1,0 +1,12 @@
+{
+  "status_badge": "42 docs · 1446 chunks · bm25_pre_filtered",
+  "answer": "Предварительная защита магистерской диссертации проводится за 4 недели до защиты. [C1]",
+  "meta": "trace=10254ca873d7\nmode=hybrid (gpt-6-luna)\nrole=public\nОТВЕТ\nretrieval=3.1ms · gen=2283.6ms · total=2290.1ms",
+  "hits_head": [
+    "[C1] aitu_master_thesis_grading_ru (роль: public) · стр. 3\nscore=43.8055",
+    "[C2] aitu_master_thesis_grading_ru (роль: public) · стр. 3\nscore=26.5214",
+    "[C3] aitu_bachelor_thesis_grading_ru (роль: public) · стр. 3\nscore=24.1551",
+    "[C4] aitu_master_thesis_grading_ru (роль: public) · стр. 5\nscore=23.5451",
+    "[C5] aitu_academic_policy_ru (роль: public) · стр. 24\nscore=20.9309"
+  ]
+}

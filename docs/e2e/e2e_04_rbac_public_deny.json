@@ -1,0 +1,12 @@
+{
+  "status_badge": "42 docs · 1446 chunks · bm25_pre_filtered",
+  "answer": "В предоставленных документах нет ответа на этот вопрос: они описывают академическую политику AITU, но не оплату труда или KPI кадровой политики. [C1]",
+  "meta": "trace=cc5d4566c288\nmode=hybrid (gpt-6-luna)\nrole=public\nОТКАЗ\nretrieval=3ms · gen=1539.3ms · total=1544.2ms",
+  "hits_head": [
+    "[C1] aitu_academic_policy_ru (роль: public) · стр. 9\nscore=10.5068",
+    "[C2] aitu_academic_policy_ru (роль: public) · стр. 8\nscore=10.2011",
+    "[C3] aitu_academic_policy_ru (роль: public) · стр. 9\nscore=10.2011",
+    "[C4] aitu_academic_policy_ru (роль: public) · стр. 17\nscore=9.9581",
+    "[C5] aitu_academic_policy_ru (роль: public) · стр. 8\nscore=9.8683"
+  ]
+}

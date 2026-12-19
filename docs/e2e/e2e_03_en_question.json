@@ -1,0 +1,12 @@
+{
+  "status_badge": "42 docs · 1446 chunks · bm25_pre_filtered",
+  "answer": "GPA is calculated using the latest grades in each discipline, weighted by the discipline’s credits. [C1] Grades for Physical Education and all types of internship are included. [C2] Administrative grades are not counted toward GPA. [C4]",
+  "meta": "trace=44e1c925de40\nmode=hybrid (gpt-6-luna)\nrole=public\nОТВЕТ\nretrieval=4.9ms · gen=2072ms · total=2080.6ms",
+  "hits_head": [
+    "[C1] iitu_academic_policy_en (роль: public) · стр. 18\nscore=40.9127",
+    "[C2] iitu_academic_policy_en (роль: public) · стр. 16\nscore=40.0499",
+    "[C3] iitu_academic_policy_en (роль: public) · стр. 23\nscore=31.4659",
+    "[C4] iitu_academic_policy_en (роль: public) · стр. 17\nscore=27.8288",
+    "[C5] iitu_academic_policy_en (роль: public) · стр. 12\nscore=26.9762"
+  ]
+}
