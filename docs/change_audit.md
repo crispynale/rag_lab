@@ -74,3 +74,29 @@
 4. **Пути в скриптах и конфигах `rag_lab`:**
    - `configs/local_paths.yaml`: `key_source_file: D:\Univesrity based\Self_Study\Programming\Antigravity\Avara_Widget\backend\.env` — ключ OpenAI загружается в память успешно (`OPENAI_KEY_OK: True`).
    - Поиск устаревшего имени папки в `rag_lab\scripts\*` и `rag_lab\configs\*`: **`0` совпадений**.
+
+
+---
+
+## 6. Исправление запускателей `Avara_Widget\backend\.venv` и разбор коммита `c5bb3e3` (Миссия 4, Блок B)
+
+1. **Резервное копирование и пересоздание `.exe`-запускателей (выполнено по явному разрешению Блока B):**
+   - Созданы резервные копии вне git: `backups\avara_venv_scripts_backup.zip` (`3.89 MB`) и `backups\avara_backend_pip_freeze.txt`.
+   - Через `python.exe -m pip install --force-reinstall --no-deps` строго на исходных версиях (`fastapi==0.141.1`, `uvicorn==0.52.4`, `httpx==0.28.1`, `websockets==16.1.1`, `python-dotenv==1.2.3`, `tqdm==4.70.0`, `edge-tts==7.4.2`, `pip==26.3.1`) пересозданы `.exe`-обёртки в `Avara_Widget\backend\.venv\Scripts\`.
+   - **Проверка:** `pip.exe --version`, `uvicorn.exe --version`, `edge-tts.exe --version` → `exit=0`.
+   - **Двойная проверка запуска backend `server:app`:**
+     - штатным `uvicorn.exe`: **`START_OK=True`** (порт `18081`, `/api/settings` отвечает);
+     - через `python.exe -m uvicorn`: **`START_OK=True`** (порт `18082`, `/api/settings` отвечает).
+   - **Чистота `Avara_Widget`:** `git status -sb` → `## main...origin/main [ahead 1]` (ни одного изменённого или неотслеживаемого файла).
+
+2. **Разбор коммита `c5bb3e3` на основной ветке `Avara_Widget/main` (без изменений):**
+   ```text
+   commit c5bb3e39b7851e26a2b8821273f93b2ec11a9d7a
+   Author: Tagir Suleimanov <tagirsuleimanov30@gmail.com>
+   Date:   Sat Dec 19 17:47:48 2026 +0500
+       docs: rename project folder reference to Avara_Widget
+    ANTIGRAVITY_HANDOFF.md | 2 +-
+    1 file changed, 1 insertion(+), 1 deletion(-)
+   ```
+   - **Зачем он нужен:** обновляет ровно одну текстовую ссылку на путь рабочей папки в документации `ANTIGRAVITY_HANDOFF.md` (`Antigravity/Xbet` → `Antigravity/Avara_Widget`); не затрагивает ни одной строки исполняемого кода.
+   - **Можно ли безопасно оставить:** **да** — коммит полностью безопасен (1 строка в Markdown-документации), его можно спокойно оставить локально или позже запушить в `origin/main` (или отменить перед пушем, если человек не хочет менять `origin/main`). Окончательное решение принимает человек.
