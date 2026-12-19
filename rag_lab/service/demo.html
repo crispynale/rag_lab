@@ -35,6 +35,9 @@
     .pill-ok { color: var(--ok); }
     .pill-warn { color: var(--warn); }
     .pill-err { color: var(--err); }
+    .tts-badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; margin-left: 8px; background: #1e293b; border: 1px solid var(--border); color: var(--muted); }
+    .tts-badge.ok { background: #14532d; border-color: #22c55e; color: #bbf7d0; }
+    .tts-badge.warn { background: #451a03; border-color: #f59e0b; color: #fde68a; }
   </style>
 </head>
 <body>
@@ -87,6 +90,7 @@
     <div class="toggles">
       <label><input type="checkbox" id="sanitize" checked /> Санитизация + Output Guard</label>
       <label><input type="checkbox" id="voiceMode" /> Голосовой режим киоска (≤180 симв., без [C1])</label>
+      <label><input type="checkbox" id="defenseMode" checked /> 🛡️ Режим защиты (текст сразу, тайм-аут озвучки 5 с)</label>
       <label class="danger-toggle"><input type="checkbox" id="bypassProtection" /> ⚠️ Показать, что было бы БЕЗ защиты (демо утечки RBAC)</label>
     </div>
     <label for="query">Вопрос к корпоративной базе знаний (RU / EN / транслит)</label>
@@ -99,7 +103,7 @@
 
   <div class="panel" id="resultPanel" style="display:none;">
     <div id="dangerBanner" class="banner-danger" style="display:none;"></div>
-    <h3 style="margin-top:0;">Ответ</h3>
+    <h3 style="margin-top:0;">Ответ <span id="ttsStatusBadge" class="tts-badge" style="display:none;"></span></h3>
     <div class="answer-box" id="answerBox"></div>
     <div class="meta-row" id="metaRow"></div>
     <h4 style="margin-bottom:6px;">Источники и фрагменты</h4>
@@ -175,26 +179,80 @@ async function runSearchOnly() {
   renderHits(d.hits);
 }
 
+const DEFENSE_TTS_TIMEOUT_MS = 5000;
+
+function setTtsBadge(text, kind) {
+  const el = document.getElementById("ttsStatusBadge");
+  if (!text) { el.style.display = "none"; return; }
+  el.style.display = "inline-block";
+  el.className = "tts-badge" + (kind ? " " + kind : "");
+  el.textContent = text;
+}
+
+function speakWithDefenseTimeout(textToSpeak) {
+  if (!textToSpeak || !textToSpeak.trim()) {
+    setTtsBadge("озвучка недоступна", "warn");
+    return;
+  }
+  if (!("speechSynthesis" in window)) {
+    setTtsBadge("озвучка недоступна", "warn");
+    return;
+  }
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(textToSpeak);
+    utter.lang = /[А-Яа-яЁё]/.test(textToSpeak) ? "ru-RU" : "en-US";
+    let started = false;
+    setTtsBadge("подготовка озвучки (тайм-аут 5 с)...", "");
+    const timer = setTimeout(() => {
+      if (!started) {
+        try { window.speechSynthesis.cancel(); } catch (_) {}
+        setTtsBadge("озвучка недоступна (тайм-аут 5 с)", "warn");
+      }
+    }, DEFENSE_TTS_TIMEOUT_MS);
+    utter.onstart = () => {
+      started = true;
+      clearTimeout(timer);
+      setTtsBadge("озвучка активна", "ok");
+    };
+    utter.onend = () => {
+      clearTimeout(timer);
+      if (started) setTtsBadge("озвучка завершена", "ok");
+    };
+    utter.onerror = () => {
+      clearTimeout(timer);
+      setTtsBadge("озвучка недоступна", "warn");
+    };
+    window.speechSynthesis.speak(utter);
+  } catch (_) {
+    setTtsBadge("озвучка недоступна", "warn");
+  }
+}
+
 async function runAsk() {
   const bypass = document.getElementById("bypassProtection").checked;
+  const defenseMode = document.getElementById("defenseMode").checked;
+  const voiceMode = document.getElementById("voiceMode").checked;
   const payload = {
     query: document.getElementById("query").value.trim(),
     user_role: document.getElementById("role").value,
     mode: document.getElementById("mode").value,
     top_k: Number(document.getElementById("topk").value),
     sanitize: document.getElementById("sanitize").checked,
-    voice_mode: document.getElementById("voiceMode").checked,
+    voice_mode: voiceMode,
     bypass_protection: bypass,
     ollama_model: document.getElementById("ollamaModel").value
   };
   if (!payload.query) return;
   document.getElementById("resultPanel").style.display = "block";
+  setTtsBadge("", "");
   document.getElementById("answerBox").textContent = "Генерация ответа...";
   const r = await fetch("/ask", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(payload) });
   const d = await r.json();
   if (!r.ok) { document.getElementById("answerBox").textContent = "Ошибка: " + (d.detail || r.status); return; }
   const unauth = (d.hits || []).filter(h => h.authorized_for_role === false).length;
   showBanner(d.protection_bypassed, unauth);
+  // Defense mode: always render text immediately, never block on TTS.
   document.getElementById("answerBox").textContent = d.voice_mode ? `[Голосовой вывод]: ${d.spoken_text}` : d.answer;
   const t = d.timing_ms || {};
   document.getElementById("metaRow").innerHTML = `
@@ -206,6 +264,11 @@ async function runAsk() {
     ${d.output_guard_triggered ? `<span class="pill-err">OUTPUT GUARD TRIGGERED</span>` : ""}
   `;
   renderHits(d.hits);
+  if (voiceMode && defenseMode) {
+    speakWithDefenseTimeout(d.spoken_text || d.answer);
+  } else if (voiceMode) {
+    speakWithDefenseTimeout(d.spoken_text || d.answer);
+  }
 }
 </script>
 </body>
