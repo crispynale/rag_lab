@@ -1,6 +1,6 @@
 # Краткий чек-лист действий человека перед защитой (`HUMAN_TODO.md`)
 
-Всего **7 шагов** (~75 минут суммарно); всё остальное автоматизировано и зафиксировано в теге `thesis-v1.0`.
+Всего **7 шагов** (~70 минут суммарно); всё остальное автоматизировано и зафиксировано в теге `thesis-v1.1`.
 
 1. **Этап 1 (обязательный минимум, ~30 мин) — разметить 30 спорных + 40 случайных вопросов в `/final`:**
    ```powershell
@@ -18,8 +18,8 @@
 5. **Запустить и визуально проверить киоск-демо (~5 мин):**
    ```powershell
    .\scripts\start_kiosk_demo.ps1 -Mode local
-   # Проверить http://127.0.0.1:8090/ и виджет AVARA (режим «Корпоративный RAG (rag_lab Thesis)»), затем:
+   # Проверить http://127.0.0.1:8090/ (включён «Режим защиты» 5 с TTS), виджет AVARA и офлайн-резерв docs/demo_fallback.html, затем:
    .\scripts\stop_kiosk_demo.ps1
    ```
-6. **Принять решение по Git `Avara_Widget` и Codex (~5 мин):** (а) обновить путь проекта в Codex/IDE на `Antigravity\Avara_Widget`, (б) решить, пушить ли коммит `c5bb3e3` в `origin/main` и когда мержить `thesis/rag-integration` (`docs/avara_merge_guide.md`), (в) при желании пересоздать `Avara_Widget\backend\.venv` (см. `docs/change_audit.md`).
+6. **Принять решение по Git `Avara_Widget` и Codex (~5 мин):** (а) обновить путь проекта в Codex/IDE на `Antigravity\Avara_Widget`, (б) решить, оставить или откатить 1-строчный коммит `c5bb3e3` (`ANTIGRAVITY_HANDOFF.md`) в `Avara_Widget/main` и когда мержить `thesis/rag-integration` (`docs/change_audit.md`, `docs/avara_merge_guide.md`). *(Запускатели `Avara_Widget\backend\.venv\Scripts` уже пересозданы и проверены в Миссии 4.)*
 7. **Отправить научному руководителю `docs/supervisor_brief.md` и пакет `docs/review_package_for_claude.md` (~5 мин):** согласовать правки текста на основе черновиков в `docs/chapter_drafts/`.
