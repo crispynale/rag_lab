@@ -150,3 +150,105 @@ def test_review_server_alt_evidence_and_clean_export(tmp_path: Path, monkeypatch
     # Automatic screening fields must NEVER leak into exported goldset_reviewed.jsonl
     for forbidden in ("screening", "support_check", "possible_alt_evidence", "answer_found_elsewhere", "quote_support_weak"):
         assert forbidden not in rec
+
+
+def test_org_name_in_corpus_detection():
+    """org_name_in_corpus detects present org names/aliases with word boundaries and allows truly out-of-corpus orgs."""
+    from scripts.make_out_of_corpus_questions import normalize_for_org_search, org_name_in_corpus
+
+    corpus = normalize_for_org_search(
+        "Настоящая политика применяется в ТОО Astana IT University (AITU) и АО НК КазМунайГаз. "
+        "Также упоминается категория «енуклеация» в медицинском тексте."
+    )
+    assert org_name_in_corpus(["Astana IT University"], corpus) == "Astana IT University"
+    assert org_name_in_corpus(["КМГ", "КазМунайГаз"], corpus) == "КазМунайГаз"
+    # Out-of-corpus orgs must NOT match (and 'ЕНУ' must NOT falsely match 'енуклеация')
+    assert org_name_in_corpus(["ЕНУ им. Л.Н. Гумилёва", "ЕНУ"], corpus) is None
+    assert org_name_in_corpus(["Kaspi Bank", "Kaspi.kz"], corpus) is None
+    assert org_name_in_corpus(["KIMEP University", "КИМЭП"], corpus) is None
+
+
+def test_group_screening_candidates_ordering_and_tiers():
+    """group_screening_candidates splits yes/partial and orders pair_doc -> same_doc -> other_doc."""
+    from eval.review.serve import group_screening_candidates
+
+    doc_meta = {
+        "d1": {"title": "Doc 1"},
+        "d1_pair": {"title": "Doc 1 Pair"},
+        "d2": {"title": "Other Doc 2"},
+    }
+    item = {
+        "screening": {
+            "other_valid_sources": [
+                {"doc_id": "d2", "answers": "yes", "quote": "q_other", "is_pair_doc": False},
+                {"doc_id": "d1", "answers": "yes", "quote": "q_same", "is_pair_doc": False},
+                {"doc_id": "d1_pair", "answers": "yes", "quote": "q_pair", "is_pair_doc": True},
+                {"doc_id": "d2", "answers": "partial", "quote": "q_part", "is_pair_doc": False},
+            ]
+        }
+    }
+    res = group_screening_candidates(item, primary_doc_id="d1", doc_meta=doc_meta)
+    assert res["screening_tier"] == "yes_alt"
+    assert [x["relation"] for x in res["yes_candidates"]] == ["pair_doc", "same_doc", "other_doc"]
+    assert res["yes_candidates"][0]["relation_label"] == "парный документ"
+    assert res["yes_candidates"][1]["relation_label"] == "тот же документ"
+    assert "другой документ" in res["yes_candidates"][2]["relation_label"]
+    assert len(res["partial_candidates"]) == 1
+
+    # Partial-only item
+    res_part = group_screening_candidates(
+        {"screening": {"other_valid_sources": [{"doc_id": "d2", "answers": "partial", "quote": "x", "is_pair_doc": False}]}},
+        primary_doc_id="d1",
+        doc_meta=doc_meta,
+    )
+    assert res_part["screening_tier"] == "partial_only"
+    assert res_part["yes_candidates"] == []
+
+    # Empty item
+    res_none = group_screening_candidates({"screening": {"other_valid_sources": []}}, primary_doc_id="d1", doc_meta=doc_meta)
+    assert res_none["screening_tier"] == "none"
+
+
+def test_accept_all_yes_verifies_verbatim_and_appends_alt_evidence(tmp_path: Path, monkeypatch):
+    """accept_all_yes_alternatives verifies verbatim quotes against corpus_search_index and skips unverified ones."""
+    import eval.review.serve as srv
+
+    draft_p = tmp_path / "goldset_draft.jsonl"
+    state_p = tmp_path / "goldset_review_state.jsonl"
+    pass_p = tmp_path / "passages_index.jsonl"
+    search_p = tmp_path / "corpus_search_index.jsonl"
+
+    draft_rec = {
+        "q_id": "q_0010",
+        "question": "Q?",
+        "language": "ru",
+        "question_type": "factoid",
+        "answerable": True,
+        "evidence": [{"doc_id": "d1", "quote": "ref", "page": 1}],
+        "screening": {
+            "other_valid_sources": [
+                {"doc_id": "d2", "answers": "yes", "quote": "точная цитата из d2", "page": 3, "is_pair_doc": True},
+                {"doc_id": "d3", "answers": "yes", "quote": "несуществующая цитата", "page": 1, "is_pair_doc": False},
+                {"doc_id": "d2", "answers": "partial", "quote": "точная цитата из d2", "page": 3, "is_pair_doc": True},
+            ]
+        },
+    }
+    draft_p.write_text(json.dumps(draft_rec, ensure_ascii=False) + "\n", encoding="utf-8")
+    pass_p.write_text("", encoding="utf-8")
+    search_p.write_text(
+        json.dumps({"doc_id": "d2", "page": 3, "text": "В документе d2 есть точная цитата из d2 и всё."}, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(srv, "EVAL_DIR", tmp_path)
+    monkeypatch.setattr(srv, "DRAFT_PATH", draft_p)
+    monkeypatch.setattr(srv, "REVIEW_STATE_PATH", state_p)
+    monkeypatch.setattr(srv, "PASSAGES_PATH", pass_p)
+    monkeypatch.setattr(srv, "SEARCH_INDEX_PATH", search_p)
+
+    st = srv.ReviewState()
+    out = st.accept_all_yes_alternatives("q_0010")
+    assert out["added"] == 1
+    assert out["skipped_unverified"] == 1
+    assert len(out["item"]["alt_evidence"]) == 1
+    assert out["item"]["alt_evidence"][0]["doc_id"] == "d2"

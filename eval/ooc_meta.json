@@ -1,0 +1,45 @@
+{
+  "created_at": "2026-12-19T07:12:18.699660+00:00",
+  "model": "gpt-6-luna",
+  "prompt_version": "ooc_v1",
+  "proposed": 36,
+  "filtered_org_in_corpus": 5,
+  "filtered_examples": [
+    {
+      "question": "Как политика Maqsut Narikbayev University предусматривает предоставление дополнительного времени на экзамене студенту с подтверждёнными особыми образовательными потребностями?",
+      "organization": "Maqsut Narikbayev University",
+      "matched_in_corpus": "Maqsut Narikbayev University"
+    },
+    {
+      "question": "Как политика оплаты сверхурочной работы Казахтелекома определяет порядок предварительного согласования дополнительных часов?",
+      "organization": "Казахтелеком",
+      "matched_in_corpus": "Казахтелеком"
+    },
+    {
+      "question": "How does Narxoz University's academic policy handle a student who misses a final examination because of a documented medical emergency?",
+      "organization": "Narxoz University",
+      "matched_in_corpus": "Нархоз"
+    },
+    {
+      "question": "Under Maqsut Narikbayev University's examination rules, how far in advance must a student request an accommodation for a disability?",
+      "organization": "Maqsut Narikbayev University",
+      "matched_in_corpus": "Maqsut Narikbayev University"
+    },
+    {
+      "question": "Under Kazakhtelecom's information security policy, how soon must an employee report a suspected loss of a company laptop?",
+      "organization": "Kazakhtelecom",
+      "matched_in_corpus": "Казахтелеком"
+    }
+  ],
+  "added_total": 25,
+  "added_ru": 15,
+  "added_en": 10,
+  "split_dev": 7,
+  "split_test": 18,
+  "answer_found_elsewhere_count": 14,
+  "api_calls": 151,
+  "prompt_tokens": 90049,
+  "completion_tokens": 12480,
+  "estimated_cost_usd": 0.0152,
+  "max_cost_usd": 0.5
+}

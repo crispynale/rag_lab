@@ -42,6 +42,59 @@ REJECTION_REASONS = [
     "другое",
 ]
 
+RELATION_PRIORITY = {"pair_doc": 0, "same_doc": 1, "other_doc": 2}
+RELATION_LABELS = {
+    "pair_doc": "парный документ",
+    "same_doc": "тот же документ",
+    "other_doc": "другой документ (проверь, что вопрос именно про этот документ)",
+}
+
+
+def group_screening_candidates(
+    item: Dict[str, Any],
+    primary_doc_id: str,
+    doc_meta: Dict[str, Dict[str, str]],
+) -> Dict[str, Any]:
+    """Classify screening candidates into yes/partial groups ordered: pair_doc -> same_doc -> other_doc."""
+    scr = item.get("screening") if isinstance(item.get("screening"), dict) else {}
+    raw_sources = scr.get("other_valid_sources") or []
+    yes_list: List[Dict[str, Any]] = []
+    partial_list: List[Dict[str, Any]] = []
+
+    for src in raw_sources:
+        s2 = dict(src)
+        did = str(src.get("doc_id") or "")
+        sm = doc_meta.get(did, {})
+        s2["doc_title"] = sm.get("title", did)
+        if src.get("is_pair_doc"):
+            rel = "pair_doc"
+        elif did == primary_doc_id:
+            rel = "same_doc"
+        else:
+            rel = "other_doc"
+        s2["relation"] = rel
+        s2["relation_label"] = RELATION_LABELS[rel]
+        if str(src.get("answers", "")).lower() == "yes":
+            yes_list.append(s2)
+        elif str(src.get("answers", "")).lower() == "partial":
+            partial_list.append(s2)
+
+    yes_list.sort(key=lambda x: RELATION_PRIORITY.get(x["relation"], 9))
+    partial_list.sort(key=lambda x: RELATION_PRIORITY.get(x["relation"], 9))
+
+    if yes_list:
+        tier = "yes_alt"
+    elif partial_list:
+        tier = "partial_only"
+    else:
+        tier = "none"
+
+    return {
+        "yes_candidates": yes_list,
+        "partial_candidates": partial_list,
+        "screening_tier": tier,
+    }
+
 
 def _norm_ws_lower(s: str) -> str:
     return re.sub(r"\s+", " ", (s or "").strip().lower())
@@ -119,19 +172,55 @@ class ReviewState:
             item["_source_org"] = meta.get("source_org", "")
             item["_context_1"] = p1
             item["_context_2"] = p2
-            # Enrich screening sources with doc titles for UI display
+            # Group & enrich screening candidates (yes vs partial, ordered pair -> same -> other)
+            grouped = group_screening_candidates(item, doc_id, self.doc_meta)
+            item["_yes_candidates"] = grouped["yes_candidates"]
+            item["_partial_candidates"] = grouped["partial_candidates"]
+            item["_screening_tier"] = grouped["screening_tier"]
             if isinstance(item.get("screening"), dict):
                 scr = dict(item["screening"])
-                enriched = []
-                for src in scr.get("other_valid_sources") or []:
-                    s2 = dict(src)
-                    sm = self.doc_meta.get(src.get("doc_id", ""), {})
-                    s2["doc_title"] = sm.get("title", src.get("doc_id", ""))
-                    enriched.append(s2)
-                scr["other_valid_sources"] = enriched
+                scr["other_valid_sources"] = grouped["yes_candidates"] + grouped["partial_candidates"]
                 item["screening"] = scr
             items.append(item)
         return items
+
+    def accept_all_yes_alternatives(self, qid: str) -> Dict[str, Any]:
+        """Verify verbatim quotes of all 'yes' screening candidates and append valid ones to alt_evidence."""
+        base = next((d for d in self.drafts if d["q_id"] == qid), None)
+        if not base:
+            raise ValueError(f"Question {qid} not found")
+        cur = {**base, **self.reviewed.get(qid, {})}
+        pdoc = (
+            cur["evidence"][0]["doc_id"]
+            if cur.get("evidence")
+            else str(cur.get("source_passage_id") or "").split("__")[0]
+        )
+        grouped = group_screening_candidates(base, pdoc, self.doc_meta)
+        yes_cands = grouped["yes_candidates"]
+        alts = list(cur.get("alt_evidence") or [])
+        existing_keys = {(a.get("doc_id"), _norm_ws_lower(a.get("quote", ""))) for a in alts}
+        added = 0
+        skipped = 0
+        for s in yes_cands:
+            did = str(s.get("doc_id") or "")
+            qt = str(s.get("quote") or "").strip()
+            if not qt or not self._quote_exists_in_doc(did, qt):
+                skipped += 1
+                continue
+            k = (did, _norm_ws_lower(qt))
+            if k in existing_keys:
+                continue
+            entry: Dict[str, Any] = {"doc_id": did, "quote": qt}
+            if s.get("page") is not None:
+                entry["page"] = s["page"]
+            else:
+                entry["section_index"] = s.get("section_index")
+                entry["paragraph_range"] = s.get("paragraph_range")
+            alts.append(entry)
+            existing_keys.add(k)
+            added += 1
+        saved = self.save_review({"q_id": qid, "alt_evidence": alts})
+        return {"item": saved, "added": added, "skipped_unverified": skipped}
 
     def validate_edit(self, payload: Dict[str, Any], base: Dict[str, Any]) -> str | None:
         if payload.get("review_status") != "edited":
@@ -170,7 +259,10 @@ class ReviewState:
         if err:
             raise ValueError(err)
         updated = {**base, **self.reviewed.get(qid, {}), **payload}
-        for k in ("_context_1", "_context_2", "_doc_id", "_doc_title", "_source_org"):
+        for k in (
+            "_context_1", "_context_2", "_doc_id", "_doc_title", "_source_org",
+            "_yes_candidates", "_partial_candidates", "_screening_tier",
+        ):
             updated.pop(k, None)
         updated["reviewed_at"] = datetime.now(timezone.utc).isoformat()
         self.reviewed[qid] = updated
@@ -391,6 +483,17 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"status": "error", "error": str(exc)}, status=400)
                 return
             self._send_json({"status": "ok", "item": saved})
+            return
+
+        if parsed.path == "/api/accept_all_yes":
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            try:
+                res = STATE.accept_all_yes_alternatives(str(body.get("q_id", "")))
+            except ValueError as exc:
+                self._send_json({"status": "error", "error": str(exc)}, status=400)
+                return
+            self._send_json({"status": "ok", **res})
             return
 
         if parsed.path == "/api/export":
