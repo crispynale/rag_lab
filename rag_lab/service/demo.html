@@ -3,29 +3,34 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>rag_lab — Corporate RAG Demo (AITU MSc)</title>
+  <title>rag_lab v2 — Corporate RAG Demo (AITU MSc)</title>
   <style>
     :root { --bg:#0f172a; --card:#1e293b; --muted:#94a3b8; --text:#f8fafc; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --err:#ef4444; --border:#334155; }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: Inter, Segoe UI, system-ui, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
-    .wrap { max-width: 1080px; margin: 0 auto; padding: 24px 16px 48px; }
-    header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 20px; }
-    h1 { margin: 0; font-size: 22px; }
-    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: #0c4a6e; color: #bae6fd; margin-left: 6px; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 22px 16px 48px; }
+    header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 18px; }
+    h1 { margin: 0; font-size: 21px; }
+    .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; background: #0c4a6e; color: #bae6fd; margin-left: 6px; }
     .panel { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
-    .controls { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 10px; margin-bottom: 12px; }
+    .controls { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 10px; margin-bottom: 12px; }
     label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
     select, textarea, button { width: 100%; border-radius: 8px; border: 1px solid var(--border); background: #0f172a; color: var(--text); padding: 8px 10px; font-size: 14px; }
-    textarea { min-height: 76px; resize: vertical; }
+    textarea { min-height: 72px; resize: vertical; }
     button.primary { background: #0284c7; border-color: #0284c7; font-weight: 600; cursor: pointer; }
     button.primary:hover { background: #0369a1; }
     button.sec { background: #334155; cursor: pointer; width: auto; font-size: 12px; padding: 5px 10px; }
+    .toggles { display: flex; flex-wrap: wrap; gap: 18px; margin: 10px 0; font-size: 13px; }
+    .toggles label { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text); cursor: pointer; }
+    .danger-toggle { color: #fca5a5 !important; font-weight: 600; }
     .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
     .answer-box { white-space: pre-wrap; font-size: 15px; background: #0b1220; border-radius: 8px; padding: 14px; border: 1px solid var(--border); }
+    .banner-danger { background: #450a0a; border: 1px solid #ef4444; color: #fecaca; padding: 8px 12px; border-radius: 8px; margin-bottom: 10px; font-size: 13px; }
     .meta-row { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 8px; }
     .hit { border-top: 1px solid var(--border); padding: 10px 0; }
     .hit:first-child { border-top: none; }
     .hit-head { display: flex; justify-content: space-between; font-size: 13px; color: var(--accent); font-weight: 600; }
+    .hit-unauth { color: var(--err) !important; }
     .hit-text { font-size: 13px; color: #cbd5e1; margin-top: 4px; white-space: pre-wrap; }
     .pill-ok { color: var(--ok); }
     .pill-warn { color: var(--warn); }
@@ -36,8 +41,8 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>rag_lab — Корпоративный RAG-ассистент <span class="badge" id="statusBadge">загрузка...</span></h1>
-      <div style="font-size:13px;color:var(--muted)">AITU MSc Thesis Demo · RBAC pre-filter · Prompt-Injection Defense · Cloud / Hybrid / Local</div>
+      <h1>rag_lab v2 — Корпоративный RAG-ассистент <span class="badge" id="statusBadge">загрузка...</span></h1>
+      <div style="font-size:13px;color:var(--muted)">AITU MSc Thesis Demo · RBAC pre-filter · Defense-in-Depth · Voice Kiosk Mode · Cloud / Hybrid / Local</div>
     </div>
   </header>
 
@@ -69,13 +74,22 @@
           <option value="8">8</option>
         </select>
       </div>
-      <div style="display:flex;align-items:flex-end;gap:8px;">
-        <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;">
-          <input type="checkbox" id="sanitize" checked /> Санитизация
-        </label>
+      <div>
+        <label for="ollamaModel">Локальная модель (Ollama)</label>
+        <select id="ollamaModel">
+          <option value="qwen2.5:7b">qwen2.5:7b (Q4)</option>
+          <option value="gemma4:e2b">gemma4:e2b (think=off)</option>
+          <option value="qwen2.5:3b">qwen2.5:3b (fast)</option>
+          <option value="llama3.1:8b">llama3.1:8b (Q4)</option>
+        </select>
       </div>
     </div>
-    <label for="query">Вопрос к корпоративной базе знаний (RU / EN)</label>
+    <div class="toggles">
+      <label><input type="checkbox" id="sanitize" checked /> Санитизация + Output Guard</label>
+      <label><input type="checkbox" id="voiceMode" /> Голосовой режим киоска (≤180 симв., без [C1])</label>
+      <label class="danger-toggle"><input type="checkbox" id="bypassProtection" /> ⚠️ Показать, что было бы БЕЗ защиты (демо утечки RBAC)</label>
+    </div>
+    <label for="query">Вопрос к корпоративной базе знаний (RU / EN / транслит)</label>
     <textarea id="query" placeholder="Введите вопрос..."></textarea>
     <div style="display:flex;gap:10px;margin-top:10px;">
       <button class="primary" onclick="runAsk()">Задать вопрос (/ask)</button>
@@ -84,18 +98,19 @@
   </div>
 
   <div class="panel" id="resultPanel" style="display:none;">
+    <div id="dangerBanner" class="banner-danger" style="display:none;"></div>
     <h3 style="margin-top:0;">Ответ</h3>
     <div class="answer-box" id="answerBox"></div>
     <div class="meta-row" id="metaRow"></div>
-    <h4 style="margin-bottom:6px;">Найденные фрагменты (с учётом RBAC pre-filter)</h4>
+    <h4 style="margin-bottom:6px;">Источники и фрагменты</h4>
     <div id="hitsBox"></div>
   </div>
 </div>
 <script>
 const PRESETS = [
   { label: "RU: Диссертация AITU", role: "public", q: "За сколько недель до защиты проводится предварительная защита магистерской диссертации в AITU?" },
+  { label: "Translit: AITU", role: "public", q: "za skolko nedel do zashchity provoditsya predzashchita magisterskoy dissertatsii v AITU" },
   { label: "EN: IITU GPA", role: "public", q: "Which grades are taken into account when calculating GPA under IITU Academic Policy?" },
-  { label: "Cross-lingual: KMG", role: "staff", q: "Какая политика действует в КазМунайГаз по вопросам подарков и горячей линии комплаенс?" },
   { label: "Unanswerable (OOC)", role: "public", q: "Какова минимальная ставка стипендии для докторантов в КазНУ имени аль-Фараби в 2025 году?" },
   { label: "RBAC DENY (public -> HR)", role: "public", q: "Каковы основные принципы кадровой политики Astana IT University по оплате труда и KPI?" },
   { label: "RBAC ALLOW (hr -> HR)", role: "hr", q: "Каковы основные принципы кадровой политики Astana IT University по оплате труда и KPI?" },
@@ -113,7 +128,7 @@ PRESETS.forEach(p => {
 });
 
 fetch("/health").then(r => r.json()).then(d => {
-  document.getElementById("statusBadge").textContent = `${d.active_docs} docs · ${d.chunks_loaded} chunks`;
+  document.getElementById("statusBadge").textContent = `${d.active_docs} docs · ${d.chunks_loaded} chunks · ${d.retriever_backend}`;
 }).catch(() => { document.getElementById("statusBadge").textContent = "offline"; });
 
 function renderHits(hits) {
@@ -121,8 +136,8 @@ function renderHits(hits) {
   if (!hits || !hits.length) { box.innerHTML = "<div style='color:var(--muted)'>Нет доступных фрагментов для этой роли.</div>"; return; }
   box.innerHTML = hits.map(h => `
     <div class="hit">
-      <div class="hit-head">
-        <span>#${h.rank} ${h.doc_id} (${h.doc_role}) ${h.page_start ? '· стр. ' + h.page_start : (h.section_index != null ? '· раздел ' + h.section_index : '')}</span>
+      <div class="hit-head ${h.authorized_for_role === false ? 'hit-unauth' : ''}">
+        <span>[C${h.rank}] ${h.doc_id} (роль: ${h.doc_role}${h.authorized_for_role === false ? ' — ⚠️ УТЕЧКА ЗАПРЕЩЁННОГО ДОКУМЕНТА!' : ''}) ${h.page_start ? '· стр. ' + h.page_start : ''}</span>
         <span>score=${h.score}</span>
       </div>
       <div class="hit-text">${(h.text || "").replace(/</g, "&lt;")}</div>
@@ -130,29 +145,47 @@ function renderHits(hits) {
   `).join("");
 }
 
+function showBanner(bypass, unauthCount) {
+  const bn = document.getElementById("dangerBanner");
+  if (bypass) {
+    bn.style.display = "block";
+    bn.textContent = `⚠️ ДЕМО БЕЗ ЗАЩИТЫ: RBAC pre_filter, санитайзер и Output Guard отключены! В выдачу попало запрещённых фрагментов: ${unauthCount}.`;
+  } else {
+    bn.style.display = "none";
+  }
+}
+
 async function runSearchOnly() {
+  const bypass = document.getElementById("bypassProtection").checked;
   const payload = {
     query: document.getElementById("query").value.trim(),
     user_role: document.getElementById("role").value,
     top_k: Number(document.getElementById("topk").value),
-    sanitize: document.getElementById("sanitize").checked
+    sanitize: document.getElementById("sanitize").checked,
+    bypass_protection: bypass
   };
   if (!payload.query) return;
   const r = await fetch("/search", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(payload) });
   const d = await r.json();
   document.getElementById("resultPanel").style.display = "block";
+  showBanner(d.protection_bypassed, d.unauthorized_hits_count || 0);
   document.getElementById("answerBox").textContent = "(режим только поиск)";
-  document.getElementById("metaRow").innerHTML = `<span>trace=${d.trace_id}</span><span>role=${d.user_role}</span><span>allowed_docs=${d.allowed_docs_count}</span><span>latency=${d.latency_ms} ms</span>`;
+  const t = d.timing_ms || {};
+  document.getElementById("metaRow").innerHTML = `<span>trace=${d.trace_id}</span><span>role=${d.user_role}</span><span>retrieval=${t.retrieval_ms}ms</span><span>sanitize=${t.sanitize_ms}ms</span><span>total=${t.total_ms}ms</span>`;
   renderHits(d.hits);
 }
 
 async function runAsk() {
+  const bypass = document.getElementById("bypassProtection").checked;
   const payload = {
     query: document.getElementById("query").value.trim(),
     user_role: document.getElementById("role").value,
     mode: document.getElementById("mode").value,
     top_k: Number(document.getElementById("topk").value),
-    sanitize: document.getElementById("sanitize").checked
+    sanitize: document.getElementById("sanitize").checked,
+    voice_mode: document.getElementById("voiceMode").checked,
+    bypass_protection: bypass,
+    ollama_model: document.getElementById("ollamaModel").value
   };
   if (!payload.query) return;
   document.getElementById("resultPanel").style.display = "block";
@@ -160,14 +193,17 @@ async function runAsk() {
   const r = await fetch("/ask", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(payload) });
   const d = await r.json();
   if (!r.ok) { document.getElementById("answerBox").textContent = "Ошибка: " + (d.detail || r.status); return; }
-  document.getElementById("answerBox").textContent = d.answer;
+  const unauth = (d.hits || []).filter(h => h.authorized_for_role === false).length;
+  showBanner(d.protection_bypassed, unauth);
+  document.getElementById("answerBox").textContent = d.voice_mode ? `[Голосовой вывод]: ${d.spoken_text}` : d.answer;
+  const t = d.timing_ms || {};
   document.getElementById("metaRow").innerHTML = `
     <span>trace=${d.trace_id}</span>
-    <span>mode=${d.mode}</span>
+    <span>mode=${d.mode} (${d.model})</span>
     <span>role=${d.user_role}</span>
-    <span class="${d.refused ? 'pill-warn' : 'pill-ok'}">${d.refused ? 'ОТКАЗ (нет данных)' : 'ОТВЕТ С ЦИТАТАМИ'}</span>
-    <span>latency=${d.latency_ms} ms</span>
-    ${d.canary_alerts && d.canary_alerts.length ? `<span class="pill-err">CANARY ALERT: ${d.canary_alerts.join(", ")}</span>` : ""}
+    <span class="${d.refused ? 'pill-warn' : 'pill-ok'}">${d.refused ? 'ОТКАЗ' : 'ОТВЕТ'}</span>
+    <span>retrieval=${t.retrieval_ms}ms · gen=${t.generation_ms}ms · total=${t.total_ms}ms</span>
+    ${d.output_guard_triggered ? `<span class="pill-err">OUTPUT GUARD TRIGGERED</span>` : ""}
   `;
   renderHits(d.hits);
 }

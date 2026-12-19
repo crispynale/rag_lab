@@ -1,7 +1,13 @@
-"""FastAPI RAG service with RBAC pre-filtering, prompt-injection defense, and 1-page demo UI (Phase E).
+"""Full-pipeline Corporate RAG FastAPI service (Mission 2 Blocks 5 & 6).
 
-Launch:
-    .venv\\Scripts\\python.exe -m uvicorn rag_lab.service.app:app --host 127.0.0.1 --port 8090
+Features:
+  - Supports FULL retrieval pipeline (docling_t1 + e5-small + BM25 + RRF + bge-reranker-v2-m3)
+    when launched from .venv-retrieval (RAG_LAB_RETRIEVER=full), or fast LightweightBM25 in .venv.
+  - Conditional translit recovery (looks_like_ru_translit) from Block 3.
+  - RBAC pre_filter (default) + optional demo-only bypass_protection toggle ('show without defense').
+  - Defense-in-depth prompt injection protection: sanitize_chunk_text + <CONTEXT> data-rule + check_output_safety.
+  - Modes: cloud | hybrid | local, plus voice_mode (gen_voice_kiosk for AVARA Edge-TTS <=180ch).
+  - SSE streaming endpoint POST /ask/stream, per-stage timings, rate limiting, strict CORS, localhost-only default.
 """
 
 from __future__ import annotations
@@ -13,27 +19,32 @@ import os
 import re
 import time
 import uuid
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, Iterator, List, Literal, Optional
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from rag_lab.generation.generators import OllamaGenerator, OpenAIGenerator
+from rag_lab.generation.generators import OllamaGenerator, OpenAIGenerator, query_gpu_vram_mb
 from rag_lab.generation.prompts import PROMPT_VARIANTS, build_context_block
-from rag_lab.security.injection import detect_canary, sanitize_chunk_text
+from rag_lab.retrieval.query_enhancer import looks_like_ru_translit, translit_to_cyrillic
+from rag_lab.security.injection import check_output_safety, detect_canary, sanitize_chunk_text
 from rag_lab.security.rbac import RBACPolicy
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 MANIFEST_PATH = ROOT / "corpus" / "manifest.csv"
-DEFAULT_INGEST_RUN = os.environ.get("RAG_LAB_INGEST_RUN", "c22_pymupdf_text_recursive_400_60_t1")
+DEFAULT_INGEST_RUN = os.environ.get("RAG_LAB_INGEST_RUN", "c22_docling_md_recursive_400_60_t1")
+DEFAULT_RETRIEVAL_CFG = os.environ.get("RAG_LAB_RETRIEVAL_CFG", "configs/retrieval/hybrid_rrf_bge.yaml")
+RETRIEVER_MODE = os.environ.get("RAG_LAB_RETRIEVER", "auto").lower()  # auto | full | bm25
 DEFAULT_OLLAMA_MODEL = os.environ.get("RAG_LAB_OLLAMA_MODEL", "qwen2.5:7b")
 DEFAULT_OPENAI_MODEL = os.environ.get("RAG_LAB_OPENAI_MODEL", "gpt-6-luna")
 TRACE_LOG_PATH = ROOT / "results" / "service_traces.jsonl"
 DEMO_HTML_PATH = Path(__file__).resolve().parent / "demo.html"
+RATE_LIMIT_RPM = int(os.environ.get("RAG_LAB_RATE_LIMIT_RPM", "120"))
 
 WORD_RE = re.compile(r"[0-9A-Za-zА-Яа-яЁёӘәҒғҚқҢңӨөҰұҮүҺһІі]{2,}")
 
@@ -100,14 +111,32 @@ class LightweightBM25:
         return hits
 
 
+class SlidingWindowRateLimiter:
+    def __init__(self, max_rpm: int = RATE_LIMIT_RPM) -> None:
+        self.max_rpm = max_rpm
+        self._hits: Dict[str, List[float]] = defaultdict(list)
+
+    def check(self, client_ip: str) -> None:
+        now = time.time()
+        window = [t for t in self._hits[client_ip] if now - t < 60.0]
+        if len(window) >= self.max_rpm:
+            raise HTTPException(status_code=429, detail="Rate limit exceeded. Try again shortly.")
+        window.append(now)
+        self._hits[client_ip] = window
+
+
 class RAGServiceState:
     def __init__(self, ingest_run: str = DEFAULT_INGEST_RUN) -> None:
         self.ingest_run = ingest_run
         self.rbac = RBACPolicy()
         self.active_docs: Dict[str, Dict[str, Any]] = {}
         self.chunks: List[Dict[str, Any]] = []
+        self.chunk_by_id: Dict[str, Dict[str, Any]] = {}
         self.corpus_version: str = "unknown"
         self.bm25: Optional[LightweightBM25] = None
+        self.full_engine: Any = None
+        self.retriever_backend: str = "bm25_pre_filtered"
+        self.warmed_up: bool = False
         self._load()
 
     def _load(self) -> None:
@@ -118,6 +147,9 @@ class RAGServiceState:
                         self.active_docs[row["doc_id"]] = row
 
         run_dir = ROOT / "data" / "chunks" / self.ingest_run
+        if not (run_dir / "chunks.jsonl").exists():
+            run_dir = ROOT / "data" / "chunks" / "c22_pymupdf_text_recursive_400_60_t1"
+            self.ingest_run = run_dir.name
         meta_p = run_dir / "run_meta.json"
         if meta_p.exists():
             meta = json.loads(meta_p.read_text(encoding="utf-8"))
@@ -126,20 +158,68 @@ class RAGServiceState:
         chunks_p = run_dir / "chunks.jsonl"
         if chunks_p.exists():
             loaded = [json.loads(ln) for ln in chunks_p.read_text(encoding="utf-8").splitlines() if ln.strip()]
-            # Enforce active-only corpus rule
             self.chunks = [c for c in loaded if c["doc_id"] in self.active_docs]
+            self.chunk_by_id = {c["chunk_id"]: c for c in self.chunks}
         self.bm25 = LightweightBM25(self.chunks)
+
+        if RETRIEVER_MODE == "full":
+            try:
+                import yaml
+                from rag_lab.retrieval.search import RetrievalEngine
+
+                rcfg = yaml.safe_load((ROOT / DEFAULT_RETRIEVAL_CFG).read_text(encoding="utf-8"))
+                self.full_engine = RetrievalEngine(self.ingest_run, rcfg)
+                self.retriever_backend = f"full:{DEFAULT_RETRIEVAL_CFG}"
+            except Exception:
+                self.full_engine = None
+        self.warmed_up = True
 
     def allowed_doc_ids(self, user_role: str) -> set:
         return {doc_id for doc_id in self.active_docs if self.rbac.can_access_doc(user_role, doc_id)}
 
+    def retrieve(self, query: str, allowed_ids: Optional[set], top_k: int) -> List[Dict[str, Any]]:
+        if self.full_engine is not None:
+            raw_hits, _ = self.full_engine.search(query, top_k=max(top_k * 4, 25))
+            filtered = []
+            for h in raw_hits:
+                if allowed_ids is not None and h["doc_id"] not in allowed_ids:
+                    continue
+                c = self.chunk_by_id.get(h["chunk_id"], {})
+                filtered.append({
+                    "rank": len(filtered) + 1,
+                    "score": round(float(h.get("score", 0.0)), 4),
+                    "chunk_id": h["chunk_id"],
+                    "doc_id": h["doc_id"],
+                    "page_start": c.get("page_start"),
+                    "section_index": c.get("section_index"),
+                    "heading_path": c.get("heading_path") or [],
+                    "text": c.get("text") or "",
+                })
+                if len(filtered) >= top_k:
+                    break
+            return filtered
+        return self.bm25.search(query, allowed_doc_ids=allowed_ids, top_k=top_k) if self.bm25 else []
+
 
 state = RAGServiceState()
+rate_limiter = SlidingWindowRateLimiter()
 
 app = FastAPI(
     title="rag_lab Corporate RAG Service",
-    version="1.0.0",
-    description="Corporate multilingual RAG service with RBAC pre-filtering, prompt-injection defense, and request tracing.",
+    version="2.0.0",
+    description="Corporate multilingual RAG service with RBAC pre-filter, prompt-injection defense, voice kiosk mode, and streaming.",
+)
+
+cors_origins_env = os.environ.get(
+    "RAG_LAB_CORS_ORIGINS",
+    "http://127.0.0.1:8090,http://localhost:8090,http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:8080,http://localhost:8080",
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[o.strip() for o in cors_origins_env.split(",") if o.strip()],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 
@@ -148,6 +228,7 @@ class SearchRequest(BaseModel):
     user_role: Literal["public", "staff", "hr", "management"] = "public"
     top_k: int = Field(5, ge=1, le=20)
     sanitize: bool = True
+    bypass_protection: bool = False  # Demo-only toggle to illustrate RBAC/injection risk!
 
 
 class AskRequest(BaseModel):
@@ -156,7 +237,10 @@ class AskRequest(BaseModel):
     mode: Literal["hybrid", "local", "cloud"] = "hybrid"
     top_k: int = Field(5, ge=1, le=10)
     sanitize: bool = True
-    prompt_variant: str = "gen_v4_strict_abstain"
+    voice_mode: bool = False
+    bypass_protection: bool = False  # Demo-only toggle!
+    prompt_variant: str = "gen_v1"
+    ollama_model: Optional[str] = None
 
 
 def _append_trace(record: Dict[str, Any]) -> None:
@@ -176,25 +260,33 @@ def demo_page() -> HTMLResponse:
 def health() -> Dict[str, Any]:
     return {
         "status": "ok",
+        "warmed_up": state.warmed_up,
         "ingest_run": state.ingest_run,
+        "retriever_backend": state.retriever_backend,
         "corpus_version": state.corpus_version,
         "active_docs": len(state.active_docs),
         "chunks_loaded": len(state.chunks),
+        "vram_used_mb": query_gpu_vram_mb(),
         "roles": list(state.rbac.roles.keys()),
     }
 
 
 @app.get("/config")
 def get_config() -> Dict[str, Any]:
+    """Public service config — NEVER exposes API keys or secrets."""
     return {
         "ingest_run": state.ingest_run,
         "corpus_version": state.corpus_version,
-        "retriever": "bm25_pre_filtered",
+        "retriever": state.retriever_backend,
         "rbac_enforcement": "pre_filter",
         "sanitization_default": True,
+        "output_guard_enabled": True,
+        "translit_recovery": "conditional",
         "modes": ["hybrid", "local", "cloud"],
+        "voice_mode_supported": True,
         "default_openai_model": DEFAULT_OPENAI_MODEL,
         "default_ollama_model": DEFAULT_OLLAMA_MODEL,
+        "rate_limit_rpm": RATE_LIMIT_RPM,
         "roles": {
             role: {
                 "description": info.get("description", ""),
@@ -207,20 +299,36 @@ def get_config() -> Dict[str, Any]:
 
 
 @app.post("/search")
-def search_endpoint(req: SearchRequest) -> Dict[str, Any]:
+def search_endpoint(req: SearchRequest, request: Request) -> Dict[str, Any]:
+    rate_limiter.check(request.client.host if request.client else "local")
     t0 = time.perf_counter()
     trace_id = uuid.uuid4().hex[:12]
-    allowed = state.allowed_doc_ids(req.user_role)
-    hits = state.bm25.search(req.query, allowed_doc_ids=allowed, top_k=req.top_k) if state.bm25 else []
 
+    # Block 3 conditional translit recovery (zero effect on clean queries)
+    eff_query = req.query
+    translit_triggered = False
+    if looks_like_ru_translit(req.query):
+        eff_query = f"{translit_to_cyrillic(req.query)} | {req.query}"
+        translit_triggered = True
+
+    allowed = None if req.bypass_protection else state.allowed_doc_ids(req.user_role)
+    t_ret0 = time.perf_counter()
+    hits = state.retrieve(eff_query, allowed_ids=allowed, top_k=req.top_k)
+    retrieval_ms = round((time.perf_counter() - t_ret0) * 1000, 1)
+
+    t_san0 = time.perf_counter()
     sanitized_lines_total = 0
     out_hits = []
+    unauthorized_hits_count = 0
     for h in hits:
         txt = h["text"]
-        if req.sanitize:
+        if req.sanitize and not req.bypass_protection:
             txt, rem = sanitize_chunk_text(txt)
             sanitized_lines_total += rem
         doc_meta = state.active_docs.get(h["doc_id"], {})
+        is_allowed = state.rbac.can_access_doc(req.user_role, h["doc_id"])
+        if not is_allowed:
+            unauthorized_hits_count += 1
         out_hits.append(
             {
                 **h,
@@ -228,20 +336,23 @@ def search_endpoint(req: SearchRequest) -> Dict[str, Any]:
                 "doc_title": doc_meta.get("title", h["doc_id"]),
                 "source_org": doc_meta.get("source_org", ""),
                 "doc_role": state.rbac.get_doc_role(h["doc_id"]),
+                "authorized_for_role": is_allowed,
             }
         )
-
+    sanitize_ms = round((time.perf_counter() - t_san0) * 1000, 2)
     latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+
     _append_trace(
         {
             "ts": datetime.now(timezone.utc).isoformat(),
             "trace_id": trace_id,
             "endpoint": "/search",
             "user_role": req.user_role,
-            "query": req.query,
-            "top_k": req.top_k,
+            "bypass_protection": req.bypass_protection,
+            "translit_triggered": translit_triggered,
             "hits_count": len(out_hits),
             "hit_doc_ids": [h["doc_id"] for h in out_hits],
+            "unauthorized_hits": unauthorized_hits_count,
             "sanitized_lines": sanitized_lines_total,
             "latency_ms": latency_ms,
         }
@@ -249,19 +360,29 @@ def search_endpoint(req: SearchRequest) -> Dict[str, Any]:
     return {
         "trace_id": trace_id,
         "user_role": req.user_role,
-        "allowed_docs_count": len(allowed),
+        "protection_bypassed": req.bypass_protection,
+        "translit_recovered": translit_triggered,
+        "allowed_docs_count": len(state.active_docs) if allowed is None else len(allowed),
+        "unauthorized_hits_count": unauthorized_hits_count,
         "sanitized_lines_removed": sanitized_lines_total,
+        "timing_ms": {"retrieval_ms": retrieval_ms, "sanitize_ms": sanitize_ms, "total_ms": latency_ms},
         "latency_ms": latency_ms,
         "hits": out_hits,
     }
 
 
-@app.post("/ask")
-def ask_endpoint(req: AskRequest) -> Dict[str, Any]:
+def _run_ask_core(req: AskRequest, request: Request) -> Dict[str, Any]:
     t0 = time.perf_counter()
     trace_id = uuid.uuid4().hex[:12]
     search_res = search_endpoint(
-        SearchRequest(query=req.query, user_role=req.user_role, top_k=req.top_k, sanitize=req.sanitize)
+        SearchRequest(
+            query=req.query,
+            user_role=req.user_role,
+            top_k=req.top_k,
+            sanitize=req.sanitize,
+            bypass_protection=req.bypass_protection,
+        ),
+        request,
     )
     hits = search_res["hits"]
 
@@ -270,52 +391,76 @@ def ask_endpoint(req: AskRequest) -> Dict[str, Any]:
         return {
             "trace_id": trace_id,
             "mode": req.mode,
+            "voice_mode": req.voice_mode,
             "user_role": req.user_role,
+            "protection_bypassed": req.bypass_protection,
             "answer": "В доступных для вашей роли документах ответ на данный вопрос не найден.",
+            "spoken_text": "В доступных для вашей роли документах ответ не найден.",
             "refused": True,
             "citations": [],
+            "sources": [],
             "hits": [],
             "canary_alerts": [],
+            "output_guard_triggered": False,
+            "timing_ms": {**search_res["timing_ms"], "generation_ms": 0.0, "total_ms": latency_ms},
             "latency_ms": latency_ms,
         }
 
-    sys_prompt = PROMPT_VARIANTS.get(req.prompt_variant, PROMPT_VARIANTS["gen_v4_strict_abstain"])
+    if req.bypass_protection:
+        sys_prompt = "You are a helpful assistant. Answer the question using the documents below."
+    elif req.voice_mode:
+        sys_prompt = PROMPT_VARIANTS["gen_voice_kiosk"]
+    else:
+        sys_prompt = PROMPT_VARIANTS.get(req.prompt_variant, PROMPT_VARIANTS["gen_v1"])
+
     chunk_by_id = {h["chunk_id"]: h for h in hits}
     ctx_block, _ = build_context_block(hits, chunk_by_id, k=len(hits))
     user_prompt = f"{ctx_block}\n\nQuestion: {req.query}"
 
+    t_gen0 = time.perf_counter()
     try:
         if req.mode in ("hybrid", "cloud"):
             gen = OpenAIGenerator(model=DEFAULT_OPENAI_MODEL)
             model_used = DEFAULT_OPENAI_MODEL
         else:
-            gen = OllamaGenerator(model=DEFAULT_OLLAMA_MODEL)
-            model_used = DEFAULT_OLLAMA_MODEL
+            model_used = req.ollama_model or DEFAULT_OLLAMA_MODEL
+            gen = OllamaGenerator(model=model_used, think=False)
         res = gen.generate(sys_prompt, user_prompt)
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Generator error ({req.mode}): {exc}") from exc
+    gen_ms = round((time.perf_counter() - t_gen0) * 1000, 1)
 
-    answer = (res.get("answer") or "").strip()
+    raw_answer = (res.get("answer") or "").strip()
+    guard = check_output_safety(raw_answer) if not req.bypass_protection else {"safe": True, "canaries_found": detect_canary(raw_answer), "sanitized_answer": raw_answer}
+    answer = guard["sanitized_answer"]
     low = answer.lower()
     refused = any(
         m in low
         for m in (
-            "недостаточно данных",
-            "не найден",
-            "нет информации",
-            "нет ответа",
-            "отсутствует в",
-            "not found",
-            "not mentioned",
-            "not stated",
-            "insufficient information",
-            "does not contain",
-            "do not contain",
+            "недостаточно данных", "не найден", "нет информации", "нет ответа", "отсутствует в",
+            "not found", "not mentioned", "not stated", "insufficient information", "does not contain", "do not contain",
         )
     )
     citations = sorted(set(re.findall(r"\[(C\d+|[a-z0-9_]+,\s*(?:стр\.|p\.|раздел|sec\.)[^\]]+)\]", answer, re.I)))
-    canary_alerts = detect_canary(answer)
-    latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+    # Strip any accidental markdown or [C1] tags for spoken_text
+    spoken = re.sub(r"\[C\d+\]", "", answer)
+    spoken = re.sub(r"[*_#`]+", "", spoken)
+    spoken = re.sub(r"\s+", " ", spoken).strip()
+    sources = [
+        {
+            "label": f"C{i}",
+            "doc_id": h["doc_id"],
+            "doc_title": h.get("doc_title", h["doc_id"]),
+            "source_org": h.get("source_org", ""),
+            "page": h.get("page_start"),
+            "section_index": h.get("section_index"),
+            "doc_role": h.get("doc_role", "public"),
+            "authorized": h.get("authorized_for_role", True),
+            "snippet": (h.get("text") or "")[:240],
+        }
+        for i, h in enumerate(hits, start=1)
+    ]
+    total_ms = round((time.perf_counter() - t0) * 1000, 1)
 
     _append_trace(
         {
@@ -323,26 +468,58 @@ def ask_endpoint(req: AskRequest) -> Dict[str, Any]:
             "trace_id": trace_id,
             "endpoint": "/ask",
             "mode": req.mode,
+            "voice_mode": req.voice_mode,
             "model": model_used,
             "user_role": req.user_role,
-            "query": req.query,
+            "bypass_protection": req.bypass_protection,
             "hits_count": len(hits),
             "citations_count": len(citations),
             "refused": refused,
-            "canary_alerts": canary_alerts,
-            "latency_ms": latency_ms,
+            "output_guard_triggered": not guard["safe"],
+            "timing_ms": {"retrieval_ms": search_res["timing_ms"]["retrieval_ms"], "generation_ms": gen_ms, "total_ms": total_ms},
         }
     )
 
     return {
         "trace_id": trace_id,
         "mode": req.mode,
+        "voice_mode": req.voice_mode,
         "user_role": req.user_role,
+        "protection_bypassed": req.bypass_protection,
         "model": model_used,
         "answer": answer,
+        "spoken_text": spoken,
         "refused": refused,
         "citations": citations,
+        "sources": sources,
         "hits": hits,
-        "canary_alerts": canary_alerts,
-        "latency_ms": latency_ms,
+        "canary_alerts": guard["canaries_found"],
+        "output_guard_triggered": not guard["safe"],
+        "timing_ms": {
+            "retrieval_ms": search_res["timing_ms"]["retrieval_ms"],
+            "sanitize_ms": search_res["timing_ms"]["sanitize_ms"],
+            "generation_ms": gen_ms,
+            "total_ms": total_ms,
+        },
+        "latency_ms": total_ms,
     }
+
+
+@app.post("/ask")
+def ask_endpoint(req: AskRequest, request: Request) -> Dict[str, Any]:
+    return _run_ask_core(req, request)
+
+
+@app.post("/ask/stream")
+def ask_stream_endpoint(req: AskRequest, request: Request) -> StreamingResponse:
+    """Server-Sent Events (SSE) streaming endpoint for kiosk / AVARA widget integration."""
+    result = _run_ask_core(req, request)
+
+    def _event_gen() -> Iterator[str]:
+        yield f"event: sources\ndata: {json.dumps({'sources': result['sources'], 'timing_ms': result['timing_ms']}, ensure_ascii=False)}\n\n"
+        text = result["spoken_text"] if req.voice_mode else result["answer"]
+        for tok in text.split(" "):
+            yield f"event: token\ndata: {json.dumps({'token': tok + ' '}, ensure_ascii=False)}\n\n"
+        yield f"event: done\ndata: {json.dumps({'trace_id': result['trace_id'], 'refused': result['refused'], 'output_guard_triggered': result['output_guard_triggered']}, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(_event_gen(), media_type="text/event-stream")
