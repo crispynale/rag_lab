@@ -77,20 +77,36 @@ class OpenAIGenerator:
 
 
 class OllamaGenerator:
-    def __init__(self, model: str, base_url: str = "http://127.0.0.1:11434") -> None:
+    def __init__(
+        self,
+        model: str,
+        base_url: str = "http://127.0.0.1:11434",
+        think: Optional[bool] = False,
+        num_ctx: int = 4096,
+    ) -> None:
         self.model = model
         self.base_url = base_url.rstrip("/")
+        self.think = think
+        self.num_ctx = num_ctx
 
-    def generate(self, system_prompt: str, user_prompt: str, max_tokens: int = 256) -> Dict[str, Any]:
-        payload = {
+    def generate(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        max_tokens: int = 256,
+        measure_ttft: bool = False,
+    ) -> Dict[str, Any]:
+        payload: Dict[str, Any] = {
             "model": self.model,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
             ],
-            "stream": False,
-            "options": {"temperature": 0.0, "num_predict": max_tokens, "seed": 42},
+            "stream": bool(measure_ttft),
+            "options": {"temperature": 0.0, "num_predict": max_tokens, "num_ctx": self.num_ctx, "seed": 42},
         }
+        if self.think is not None:
+            payload["think"] = self.think
         req = urllib.request.Request(
             f"{self.base_url}/api/chat",
             data=json.dumps(payload).encode("utf-8"),
@@ -98,10 +114,34 @@ class OllamaGenerator:
             method="POST",
         )
         t0 = time.perf_counter()
-        with urllib.request.urlopen(req, timeout=180) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-        text = ((data.get("message") or {}).get("content") or "").strip()
+        ttft_ms = 0.0
+        if measure_ttft:
+            parts = []
+            last_obj: Dict[str, Any] = {}
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                for raw_line in resp:
+                    line = raw_line.decode("utf-8").strip()
+                    if not line:
+                        continue
+                    obj = json.loads(line)
+                    last_obj = obj
+                    chunk = ((obj.get("message") or {}).get("content") or "")
+                    if chunk:
+                        if ttft_ms == 0.0:
+                            ttft_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+                        parts.append(chunk)
+            elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            text = "".join(parts).strip()
+            data = last_obj
+        else:
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            text = ((data.get("message") or {}).get("content") or "").strip()
+            prompt_ns = int(data.get("prompt_eval_duration", 0) or 0)
+            load_ns = int(data.get("load_duration", 0) or 0)
+            ttft_ms = round((prompt_ns + load_ns) / 1e6, 2) if prompt_ns > 0 else elapsed_ms
+
         in_t = int(data.get("prompt_eval_count", 0) or 0)
         out_t = int(data.get("eval_count", 0) or 0)
         eval_ns = int(data.get("eval_duration", 0) or 0)
@@ -109,6 +149,7 @@ class OllamaGenerator:
         return {
             "answer": text,
             "latency_ms": elapsed_ms,
+            "ttft_ms": ttft_ms,
             "input_tokens": in_t,
             "output_tokens": out_t,
             "tokens_per_s": tps,
