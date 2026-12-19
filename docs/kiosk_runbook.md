@@ -1,0 +1,68 @@
+# Kiosk Runbook: запуск, проверка и переключение режимов (`AVARA + rag_lab`)
+
+**Платформа:** Windows 11, NVIDIA RTX 3070 8 GB VRAM, Ollama (`gemma4:e2b`), `rag_lab` (`127.0.0.1:8090`), `Avara_Widget-thesis-rag` (`127.0.0.1:8080`, ветка `thesis/rag-integration`).
+
+---
+
+## 1. Запуск и остановка одной командой
+
+### Запуск «киоск-демо» (локальный режим по умолчанию)
+```powershell
+cd "D:\Univesrity based\Self_Study\Programming\Antigravity\rag_lab"
+.\scripts\start_kiosk_demo.ps1 -Mode local
+```
+Скрипт автоматически:
+1. Проверяет `Ollama` (`http://127.0.0.1:11434/api/tags`) и при необходимости запускает `ollama serve`.
+2. Запускает сервис `rag_lab` на `http://127.0.0.1:8090` (через `.venv\Scripts\python.exe -m uvicorn`).
+3. Запускает backend AVARA из worktree `Avara_Widget-thesis-rag\backend` на `http://127.0.0.1:8080` (через `..\Avara_Widget\backend\.venv\Scripts\python.exe -m uvicorn`).
+4. Проверяет `/health` и сохраняет PID процессов в `results/kiosk_demo_pids.json`.
+
+### Остановка одной командой
+```powershell
+.\scripts\stop_kiosk_demo.ps1
+```
+
+---
+
+## 2. Быстрая проверка работоспособности
+```powershell
+Invoke-RestMethod http://127.0.0.1:8090/health
+Invoke-RestMethod http://127.0.0.1:8080/api/settings
+```
+- Демо-интерфейс `rag_lab`: открыть `http://127.0.0.1:8090/` в Chrome.
+- Chrome-расширение AVARA: в `chrome://extensions/` загрузить распакованное расширение из `D:\Univesrity based\Self_Study\Programming\Antigravity\Avara_Widget-thesis-rag\dist-extension`, открыть настройки виджета → **«Провайдер RAG → Корпоративный RAG (rag_lab Thesis)»**.
+
+---
+
+## 3. Переключение режимов (`local` / `hybrid` / `cloud`)
+
+| Режим | Запуск / параметр запроса | Генератор | Когда использовать |
+|---|---|---|---|
+| **`local`** *(по умолчанию)* | `.\scripts\start_kiosk_demo.ps1 -Mode local` (или `"mode": "local"`, `"ollama_model": "gemma4:e2b"`) | Ollama `gemma4:e2b` (`think=False`) | Закрытый контур без выхода данных в облако (ДСП/ПДн), 8 GB VRAM. |
+| **`hybrid`** *(лучшее качество)* | `.\scripts\start_kiosk_demo.ps1 -Mode hybrid` (или `"mode": "hybrid"`) | Локальный поиск `rag_lab` + OpenAI `gpt-6-luna` | Максимальная точность (`0.872`) для публичных политик (ключ берётся только из `rag_lab/secrets.py`). |
+| **`cloud`** | `.\scripts\start_kiosk_demo.ps1 -Mode cloud` (или `"mode": "cloud"`) | Облачный контур | Сравнительный демо-режим. |
+
+Переключение роли RBAC (`public` / `staff` / `hr` / `management`) и голосового режима (`voice_mode: true`) доступно в UI виджета AVARA и на странице `http://127.0.0.1:8090/`.
+
+---
+
+## 4. Замеры «киоск целиком» (30 последовательных вопросов, `results/m3_block5/kiosk_benchmark_30q.json`)
+
+| Показатель | Измеренное значение | Комментарий |
+|---|---:|---|
+| Успешность (30 последовательных вопросов SSE) | **30 / 30 (`0` ошибок)** | Стабильная работа без сбоев. |
+| TTFT / Total (p50, прогретая `gemma4:e2b`) | **1 516 ms / 1 522 ms** (`p95: 2 237 ms`) | Холодный 1-й запрос (загрузка модели): `10 550 ms`. |
+| Пик VRAM (`rag_lab` + AVARA + Ollama `gemma4:e2b` + Chrome) | **4 693 / 8 192 MB** (свободно **3 326 MB**) | При добавлении `bge-reranker-v2-m3` на GPU (`+1 498 MB`) + 3D-аватара (`~400 MB`) прогноз пика `~6 591 MB` (запас `~1.6 GB > 0.7 GB`). |
+| Дрейф VRAM за 30 вопросов | **−14.2 MB** | Утечек видеопамяти нет. |
+| RAM процессов после 30 вопросов | Ollama `6.32 GB`, Chrome `3.67 GB`, Python `0.52 GB` | Укладывается в 16+ GB RAM. |
+| Edge-TTS TTFA (`ru-RU-SvetlanaNeural`, `n=5`) | **15.09 s** медиана (`4/5` успешно, `1/5` обрыв WS 1006) | Сквозное «вопрос → первый звук» `~16.6 s` определяется облачным Edge-TTS (`91%` времени), а не RAG (`1.5 s`). |
+| Запасной вариант (реранкер `bge-reranker-v2-m3` на CPU) | `top_5`: **1 183 ms**, `top_8`: **1 813 ms** (`0 MB VRAM`) | Использовать при дефиците VRAM (`< 0.7 GB` на других GPU). |
+
+---
+
+## 5. Типовые проблемы и решения
+
+1. **`uvicorn.exe` возвращает ошибку в `Avara_Widget\backend\.venv`:** после переименования папки используйте **`python.exe -m uvicorn`** (как в `start_kiosk_demo.ps1`).
+2. **Ollama не отвечает (`ConnectionRefusedError` на 11434):** запустите `ollama serve` или перезапустите `start_kiosk_demo.ps1`.
+3. **Задержка или обрыв звука Edge-TTS (WS close 1006):** внешнее ограничение облачного Microsoft Edge-TTS; для промышленного киоска рекомендуется переключение на локальный CPU-TTS (Piper / Silero ONNX, `~200 ms`, `0 MB VRAM`).
+4. **Нехватка VRAM на видеокартах ≤ 6 GB:** переведите реранкер `bge-reranker-v2-m3` на CPU с `top_n=5` (`1.18 s`, `0 MB VRAM`) и/или снизьте `num_ctx` в Ollama до `2048`.
