@@ -4,3 +4,4 @@
 |---|---|---|---|---:|---|
 | Init | done | `498067b` | 22 active docs, 12 ingest runs (`c22_*`), `eval/goldset_draft.jsonl` (220 Qs), retrieval bench | $0.0000 / $0.0000 | Старт миссии (фазы A–G) |
 | A | done | `phase-A-done` | `eval/goldset_silver.jsonl` (164 Qs: 134 ans, 30 unans, 57 EN, dev=51, test=113), `eval/human_queue.jsonl` (30), `eval/audit_sample.jsonl` (60), `docs/validation_audit.md` (κ=0.4985), `docs/phase_A_review.md` | $0.0446 / $0.0446 | Все целевые пороги выполнены |
+| B | done | `phase-B-done` | `results/report_retrieval_2026-12-19/` (P1–P7 + p_holm + 9 PNG), `results/control_baselines_test/`, `results/silver_test_openai_file_search/` (R@5=0.398), `results/dev_improvements/` (победитель `docling_t1_rrf_bge`: dev R@5=0.915, post-hoc test R@5=0.839 / MRR=0.730, determinism=True), `docs/phase_B_review.md` | $0.0389 / $0.0835 | Утечка ключа: 0; vector store удалён |

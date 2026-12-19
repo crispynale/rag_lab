@@ -39,6 +39,8 @@ def _is_draft_goldset(path: Path) -> bool:
         if not ln.strip():
             continue
         rec = json.loads(ln)
+        if rec.get("validation_level") in ("auto_dual", "human_reviewed"):
+            continue
         if rec.get("review_status") == "pending":
             return True
     return False
@@ -189,7 +191,7 @@ def main() -> int:
     print(f"Saved plan manifest -> {manifest_path}")
 
     # Generate report & plots
-    rep_dir = ROOT / "results" / (f"report_debug_{date.today().isoformat()}" if args.debug else f"report_{date.today().isoformat()}")
+    rep_dir = ROOT / "results" / (f"report_debug_{date.today().isoformat()}" if args.debug else f"report_retrieval_{date.today().isoformat()}")
     rep_cmd = [
         sys.executable,
         str(ROOT / "scripts" / "make_report.py"),

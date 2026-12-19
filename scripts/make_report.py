@@ -218,23 +218,37 @@ def main() -> int:
                 f"{ov['ndcg@10']['mean']:.3f} | {lat:.1f} | {m['peak_vram_mb']:.1f} |"
             )
 
-        # Paired bootstrap comparisons vs first run in comparison
+        # Paired bootstrap comparisons vs first run in comparison with Holm-Bonferroni correction
         if len(comp["runs"]) >= 2:
             base_r = comp["runs"][0]
             base_pq = _load_per_q(out_root, base_r["exp_id"])
-            lines.append("")
-            lines.append(f"**Парный bootstrap (1000 ресэмплов) относительно `{base_r['label']}`:**")
-            lines.append("")
-            lines.append("| Сравнение | Метрика | Δ (B − A) | 95% CI | p-прибл. |")
-            lines.append("|---|---|---:|---:|---:|")
+            raw_cmps = []
             for other_r in comp["runs"][1:]:
                 oth_pq = _load_per_q(out_root, other_r["exp_id"])
                 for mk in ("recall@5", "mrr@10", "ndcg@10"):
                     cmp = compare_runs(base_pq, oth_pq, metric=mk, n_boot=1000, seed=42)
-                    lines.append(
-                        f"| `{other_r['label']}` vs `{base_r['label']}` | `{mk}` | "
-                        f"{cmp['diff_mean']:+.4f} | [{cmp['ci_low']:+.4f}, {cmp['ci_high']:+.4f}] | {cmp['p_value']:.4f} |"
-                    )
+                    raw_cmps.append((other_r["label"], mk, cmp))
+            # Holm step-down correction within this comparison family
+            m_tests = len(raw_cmps)
+            order = sorted(range(m_tests), key=lambda i: raw_cmps[i][2]["p_value"])
+            p_holm = [1.0] * m_tests
+            running_max = 0.0
+            for rank_i, orig_i in enumerate(order):
+                adj = min(1.0, raw_cmps[orig_i][2]["p_value"] * (m_tests - rank_i))
+                running_max = max(running_max, adj)
+                p_holm[orig_i] = round(running_max, 4)
+
+            lines.append("")
+            lines.append(f"**Парный bootstrap (1000 ресэмплов) относительно `{base_r['label']}` (с поправкой Холма):**")
+            lines.append("")
+            lines.append("| Сравнение | Метрика | Δ (B − A) | 95% CI | p-value | p-Holm |")
+            lines.append("|---|---|---:|---:|---:|---:|")
+            for idx_c, (oth_lbl, mk, cmp) in enumerate(raw_cmps):
+                lines.append(
+                    f"| `{oth_lbl}` vs `{base_r['label']}` | `{mk}` | "
+                    f"{cmp['diff_mean']:+.4f} | [{cmp['ci_low']:+.4f}, {cmp['ci_high']:+.4f}] | "
+                    f"{cmp['p_value']:.4f} | {p_holm[idx_c]:.4f} |"
+                )
         lines.append("")
 
     # Quality vs Latency & Heatmap

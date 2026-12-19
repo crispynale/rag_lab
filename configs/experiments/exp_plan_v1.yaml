@@ -1,139 +1,130 @@
 plan_id: exp_plan_v1
-description: "Магистерская диссертация: подтверждающие сравнения P1–P7 (split=test) и разведочная сетка 12×7"
+description: 'Магистерская диссертация: подтверждающие сравнения P1–P7 (split=test)
+  и разведочная сетка 12×7'
 seed: 42
-goldset_sha256: null  # Заполняется командой --freeze после ручной проверки eval/goldset_reviewed.jsonl
-
-# Значения по умолчанию (не подбирались; подбор после ревью на split=dev через scripts/tune_on_dev.py):
+goldset_sha256: 377e6fe204729311fcec230f7149202dc9547e92c42425b621c008ee54bb8467
 default_params_untuned:
-  note: "не подбирались; подбор после ревью"
-  hybrid_weighted_alpha_dense: 0.70
+  note: не подбирались; подбор после ревью
+  hybrid_weighted_alpha_dense: 0.7
   rrf_k: 60
   rerank_top_n: 30
-
-# Заполняется автоматически скриптом scripts/tune_on_dev.py после ревью:
-dev_tuned_params: null
-
-# Центральная конфигурация (один фактор меняется за раз относительно центра):
+dev_tuned_params:
+  tuned_on_split: dev
+  goldset_sha256: 377e6fe204729311fcec230f7149202dc9547e92c42425b621c008ee54bb8467
+  tuned_date: '2026-12-19'
+  selection_metric: mrr@10
+  hybrid_weighted_alpha_dense: 0.3
+  rrf_k: 20
+  rerank_top_n: 50
 center:
   ingest_run: c22_pymupdf_text_recursive_400_60_t0
   retrieval_config: configs/retrieval/hybrid_rrf.yaml
-
 metrics_primary:
-  - recall@5
-  - recall@10
-  - mrr@10
-  - ndcg@10
-
-# Подтверждающие сравнения (split=test, меняется ровно один фактор относительно center):
+- recall@5
+- recall@10
+- mrr@10
+- ndcg@10
 confirmatory:
-  - id: P1_parser
-    title: "P1: Влияние парсера (pymupdf_text / pymupdf4llm_md / docling_md)"
-    split: test
-    runs:
-      - label: pymupdf_text
-        ingest_run: c22_pymupdf_text_recursive_400_60_t0
-        retrieval_config: configs/retrieval/hybrid_rrf.yaml
-      - label: pymupdf4llm_md
-        ingest_run: c22_pymupdf4llm_md_recursive_400_60_t0
-        retrieval_config: configs/retrieval/hybrid_rrf.yaml
-      - label: docling_md
-        ingest_run: c22_docling_md_recursive_400_60_t0
-        retrieval_config: configs/retrieval/hybrid_rrf.yaml
-
-  - id: P2_chunker
-    title: "P2: Влияние чанкера (fixed / recursive)"
-    split: test
-    runs:
-      - label: fixed_400_60
-        ingest_run: c22_pymupdf_text_fixed_400_60_t0
-        retrieval_config: configs/retrieval/hybrid_rrf.yaml
-      - label: recursive_400_60
-        ingest_run: c22_pymupdf_text_recursive_400_60_t0
-        retrieval_config: configs/retrieval/hybrid_rrf.yaml
-
-  - id: P3_prepend_title
-    title: "P3: Контекстный заголовок чанка (prepend_doc_title false / true)"
-    split: test
-    runs:
-      - label: title_off
-        ingest_run: c22_pymupdf_text_recursive_400_60_t0
-        retrieval_config: configs/retrieval/hybrid_rrf.yaml
-      - label: title_on
-        ingest_run: c22_pymupdf_text_recursive_400_60_t1
-        retrieval_config: configs/retrieval/hybrid_rrf.yaml
-
-  - id: P4_retrieval_method
-    title: "P4: Метод поиска (bm25_stem / dense_e5s / hybrid_rrf / hybrid_weighted)"
-    split: test
-    runs:
-      - label: bm25_stem
-        ingest_run: c22_pymupdf_text_recursive_400_60_t0
-        retrieval_config: configs/retrieval/bm25_stem.yaml
-      - label: dense_e5s
-        ingest_run: c22_pymupdf_text_recursive_400_60_t0
-        retrieval_config: configs/retrieval/dense_e5s.yaml
-      - label: hybrid_rrf
-        ingest_run: c22_pymupdf_text_recursive_400_60_t0
-        retrieval_config: configs/retrieval/hybrid_rrf.yaml
-      - label: hybrid_weighted
-        ingest_run: c22_pymupdf_text_recursive_400_60_t0
-        retrieval_config: configs/retrieval/hybrid_weighted.yaml
-
-  - id: P5_reranker
-    title: "P5: Влияние реранкера (hybrid_rrf / hybrid_rrf_bge)"
-    split: test
-    runs:
-      - label: no_rerank
-        ingest_run: c22_pymupdf_text_recursive_400_60_t0
-        retrieval_config: configs/retrieval/hybrid_rrf.yaml
-      - label: bge_m3_rerank
-        ingest_run: c22_pymupdf_text_recursive_400_60_t0
-        retrieval_config: configs/retrieval/hybrid_rrf_bge.yaml
-
-  - id: P6_bm25_tokenization
-    title: "P6: Токенизация BM25 (bm25_plain / bm25_stem)"
-    split: test
-    runs:
-      - label: bm25_plain
-        ingest_run: c22_pymupdf_text_recursive_400_60_t0
-        retrieval_config: configs/retrieval/bm25_plain.yaml
-      - label: bm25_stem
-        ingest_run: c22_pymupdf_text_recursive_400_60_t0
-        retrieval_config: configs/retrieval/bm25_stem.yaml
-
-  - id: P7_baseline_vs_best
-    title: "P7: Baseline Avara-like против лучшей конфигурации (hybrid_rrf_bge)"
-    split: test
-    runs:
-      - label: avara_like
-        ingest_run: c22_pymupdf_text_recursive_400_60_t0
-        retrieval_config: configs/retrieval/avara_like.yaml
-      - label: hybrid_rrf_bge
-        ingest_run: c22_pymupdf_text_recursive_400_60_t0
-        retrieval_config: configs/retrieval/hybrid_rrf_bge.yaml
-
-# Разведочный анализ: полная сетка 12 ingest × 7 retrieval
+- id: P1_parser
+  title: 'P1: Влияние парсера (pymupdf_text / pymupdf4llm_md / docling_md)'
+  split: test
+  runs:
+  - label: pymupdf_text
+    ingest_run: c22_pymupdf_text_recursive_400_60_t0
+    retrieval_config: configs/retrieval/hybrid_rrf.yaml
+  - label: pymupdf4llm_md
+    ingest_run: c22_pymupdf4llm_md_recursive_400_60_t0
+    retrieval_config: configs/retrieval/hybrid_rrf.yaml
+  - label: docling_md
+    ingest_run: c22_docling_md_recursive_400_60_t0
+    retrieval_config: configs/retrieval/hybrid_rrf.yaml
+- id: P2_chunker
+  title: 'P2: Влияние чанкера (fixed / recursive)'
+  split: test
+  runs:
+  - label: fixed_400_60
+    ingest_run: c22_pymupdf_text_fixed_400_60_t0
+    retrieval_config: configs/retrieval/hybrid_rrf.yaml
+  - label: recursive_400_60
+    ingest_run: c22_pymupdf_text_recursive_400_60_t0
+    retrieval_config: configs/retrieval/hybrid_rrf.yaml
+- id: P3_prepend_title
+  title: 'P3: Контекстный заголовок чанка (prepend_doc_title false / true)'
+  split: test
+  runs:
+  - label: title_off
+    ingest_run: c22_pymupdf_text_recursive_400_60_t0
+    retrieval_config: configs/retrieval/hybrid_rrf.yaml
+  - label: title_on
+    ingest_run: c22_pymupdf_text_recursive_400_60_t1
+    retrieval_config: configs/retrieval/hybrid_rrf.yaml
+- id: P4_retrieval_method
+  title: 'P4: Метод поиска (bm25_stem / dense_e5s / hybrid_rrf / hybrid_weighted)'
+  split: test
+  runs:
+  - label: bm25_stem
+    ingest_run: c22_pymupdf_text_recursive_400_60_t0
+    retrieval_config: configs/retrieval/bm25_stem.yaml
+  - label: dense_e5s
+    ingest_run: c22_pymupdf_text_recursive_400_60_t0
+    retrieval_config: configs/retrieval/dense_e5s.yaml
+  - label: hybrid_rrf
+    ingest_run: c22_pymupdf_text_recursive_400_60_t0
+    retrieval_config: configs/retrieval/hybrid_rrf.yaml
+  - label: hybrid_weighted
+    ingest_run: c22_pymupdf_text_recursive_400_60_t0
+    retrieval_config: configs/retrieval/hybrid_weighted.yaml
+- id: P5_reranker
+  title: 'P5: Влияние реранкера (hybrid_rrf / hybrid_rrf_bge)'
+  split: test
+  runs:
+  - label: no_rerank
+    ingest_run: c22_pymupdf_text_recursive_400_60_t0
+    retrieval_config: configs/retrieval/hybrid_rrf.yaml
+  - label: bge_m3_rerank
+    ingest_run: c22_pymupdf_text_recursive_400_60_t0
+    retrieval_config: configs/retrieval/hybrid_rrf_bge.yaml
+- id: P6_bm25_tokenization
+  title: 'P6: Токенизация BM25 (bm25_plain / bm25_stem)'
+  split: test
+  runs:
+  - label: bm25_plain
+    ingest_run: c22_pymupdf_text_recursive_400_60_t0
+    retrieval_config: configs/retrieval/bm25_plain.yaml
+  - label: bm25_stem
+    ingest_run: c22_pymupdf_text_recursive_400_60_t0
+    retrieval_config: configs/retrieval/bm25_stem.yaml
+- id: P7_baseline_vs_best
+  title: 'P7: Baseline Avara-like против лучшей конфигурации (hybrid_rrf_bge)'
+  split: test
+  runs:
+  - label: avara_like
+    ingest_run: c22_pymupdf_text_recursive_400_60_t0
+    retrieval_config: configs/retrieval/avara_like.yaml
+  - label: hybrid_rrf_bge
+    ingest_run: c22_pymupdf_text_recursive_400_60_t0
+    retrieval_config: configs/retrieval/hybrid_rrf_bge.yaml
 exploratory:
-  label: "разведочный анализ"
+  label: разведочный анализ
   split: test
   ingest_runs:
-    - c22_pymupdf_text_fixed_400_60_t0
-    - c22_pymupdf_text_fixed_400_60_t1
-    - c22_pymupdf_text_recursive_400_60_t0
-    - c22_pymupdf_text_recursive_400_60_t1
-    - c22_pymupdf4llm_md_fixed_400_60_t0
-    - c22_pymupdf4llm_md_fixed_400_60_t1
-    - c22_pymupdf4llm_md_recursive_400_60_t0
-    - c22_pymupdf4llm_md_recursive_400_60_t1
-    - c22_docling_md_fixed_400_60_t0
-    - c22_docling_md_fixed_400_60_t1
-    - c22_docling_md_recursive_400_60_t0
-    - c22_docling_md_recursive_400_60_t1
+  - c22_pymupdf_text_fixed_400_60_t0
+  - c22_pymupdf_text_fixed_400_60_t1
+  - c22_pymupdf_text_recursive_400_60_t0
+  - c22_pymupdf_text_recursive_400_60_t1
+  - c22_pymupdf4llm_md_fixed_400_60_t0
+  - c22_pymupdf4llm_md_fixed_400_60_t1
+  - c22_pymupdf4llm_md_recursive_400_60_t0
+  - c22_pymupdf4llm_md_recursive_400_60_t1
+  - c22_docling_md_fixed_400_60_t0
+  - c22_docling_md_fixed_400_60_t1
+  - c22_docling_md_recursive_400_60_t0
+  - c22_docling_md_recursive_400_60_t1
   retrieval_configs:
-    - configs/retrieval/bm25_plain.yaml
-    - configs/retrieval/bm25_stem.yaml
-    - configs/retrieval/dense_e5s.yaml
-    - configs/retrieval/hybrid_rrf.yaml
-    - configs/retrieval/hybrid_weighted.yaml
-    - configs/retrieval/hybrid_rrf_bge.yaml
-    - configs/retrieval/avara_like.yaml
+  - configs/retrieval/bm25_plain.yaml
+  - configs/retrieval/bm25_stem.yaml
+  - configs/retrieval/dense_e5s.yaml
+  - configs/retrieval/hybrid_rrf.yaml
+  - configs/retrieval/hybrid_weighted.yaml
+  - configs/retrieval/hybrid_rrf_bge.yaml
+  - configs/retrieval/avara_like.yaml
