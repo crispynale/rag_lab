@@ -1,52 +1,66 @@
-# Review Package for Claude — Final (Mission 2 Complete, Blocks 1–9)
+# Пакет для внешнего ревью Claude — Миссия 3 (`thesis-v1.0`)
 
-**Project:** `rag_lab` (AITU MSc Thesis: *Development of a Corporate AI Assistant Based on RAG for Analysis of Internal Organizational Documents*)  
-**Validation status:** `validation_level="auto_dual (серебряный)"` until human completes `/final` session (`docs/HUMAN_TODO.md`, ~45–60 min).  
-**Hardware:** RTX 3070 Laptop 8 GB VRAM, 16 GB RAM. **Total Mission 1+2 API spend:** ~$0.94 / $8.48. **Key leaks:** 0. **Main `Avara_Widget`:** untouched (`## main...origin/main`).
+**Цель:** дать критическому рецензенту сжатый, полностью проверяемый срез диссертации `rag_lab` после Миссии 3 (Блоки 0–7, тег `thesis-v1.0`). Все бинарные доли приведены с точными 95% ДИ Клоппера–Пирсона; все парные тесты внешней проверки — с поправкой Холма (`p_holm`).
 
 ---
 
-## 1. Key Tables with Ground-Truth Evidence Paths
+## 1. Главные таблицы и утверждения с путями к ground-truth JSON
 
-### RQ1 — Retrieval Ablations (`split=test`, `n=113`) & External Validation (`v2`, 20 unseen docs, `n=68`)
-- Evidence: `results/report_retrieval_2026-12-19/report.md`, `results/m2_block2/external_validation_results.json`
-| Config | v1 (22d, `n=93`) R@5 | v1 MRR@10 | p_holm | v1 on 42d R@5 | **v2 External (`n=68`) R@5 [95% CI]** | v2 MRR@10 |
-|---|---:|---:|---:|---:|---:|---:|
-| `avara_like` (FlashRank EN) | 0.210 | 0.143 | — | 0.226 | 0.456 [0.353, 0.574] | 0.291 |
-| `center` (`t0 + hybrid_rrf`) | 0.452 | 0.312 | — | 0.462 | 0.647 [0.529, 0.765] | 0.442 |
-| `title_on` (`t1 + hybrid_rrf`) | **0.656** | **0.529** | **0.0000** | 0.720 | **0.779 [0.677, 0.868]** | **0.585** |
-| `bge_m3` (`t0 + hybrid_rrf_bge`) | **0.634** | **0.475** | **0.0000** | 0.634 | **0.809 [0.706, 0.897]** | **0.649** |
-| **Frozen v1 (`t1 + rrf + bge_m3`)** | **0.839** | **0.730** | post-hoc | **0.860** | **0.956 [0.897, 1.000]** | **0.883** |
-| OpenAI `file_search` (cloud) | 0.398 | 0.300 | — | — | — | — |
+### 1.1. RQ1 — Поиск и двойная внешняя проверка (замороженный конвейер v1, БЕЗ подбора)
+Источники: `results/m2_block2/external_validation_results.json`, `results/m3_block2/{difficulty_comparison.json, independent_external_validation.json}`, `results/m3_block6/determinism_check.json`.
 
-### RQ2 — Cloud vs Hybrid vs 4 Local Models on 8 GB VRAM (`split=test`, `n=113` & Hard Subset `n=66`)
-- Evidence: `results/m2_block1/hard_subset_summary.json`, `results/m2_block4/local_contour_summary.json`, `results/m2_block3/block3_summary.json`
-| Contour / Model | Full (`n=113`) | **Hard (`n=66`)** | Faith. | TTFT p50 | Total p50 | tok/s | VRAM | $/1k Q |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `ctrl_no_context` | 0.310 | **0.114** | 0.424 | — | 5492 ms | 74.1 | 0 | $0.20 |
-| **C1 Cloud `file_search`** | 0.504 | **0.356** | 0.946 | — | 5464 ms | 46.9 | 0 | $0.19 |
-| **C3 Local `gemma4:e2b (think=False)`** | **0.779** | **0.758** | **0.962** | **680 ms** | **2392 ms** | 36.8 | **5013 MB** | **$0.00** |
-| C3 Local `llama3.1:8b` | 0.783 | 0.712 | 0.885 | 1983 ms | 5845 ms | 20.6 | 7908 MB | $0.00 |
-| C3 Local `qwen2.5:3b` | 0.721 | 0.629 | 0.831 | 817 ms | 2691 ms | 51.8 | 5235 MB | $0.00 |
-| C3 Local `qwen2.5:7b` | 0.699 | 0.614 | 0.863 | 1279 ms | 4106 ms | 42.4 | 7662 MB | $0.00 |
-| **C2 Hybrid `gpt-6-luna`** | **0.872** | **0.826** | 0.959 | — | 1924 ms | 71.8 | 0* | $0.25 |
-| C2 `gen_voice_kiosk` (Edge-TTS) | 0.845 | — | 0.963 | — | **1223 ms** | — | 0* | $0.22 |
-| `ctrl_oracle` | 0.996 | 1.000 | 0.998 | — | 1106 ms | 49.0 | 0 | $0.07 |
+| Конфигурация (заморожена по `dev` v1) | `v1_test` (`n=93`) R@5 [95% ДИ К–П] | `v2_external` (`gpt-6-luna`, `n=68`) R@5 | **`v2_independent` (`Gemini`, `n=101`) R@5** | `v2_ind` MRR@10 | `p_holm` vs `center` (`v2_ext` / `v2_ind`) |
+|---|---:|---:|---:|---:|---:|
+| `avara_like_t0` (FlashRank EN) | 0.226 [0.146, 0.324] | 0.456 [0.335, 0.581] | 0.426 [0.328, 0.528] | 0.338 | — |
+| `center_t0_rrf` (`t0 + hybrid_rrf`) | 0.462 [0.358, 0.569] | 0.647 [0.522, 0.759] | 0.693 [0.593, 0.781] | 0.563 | базовая |
+| `t1_rrf` (`+ prepend_doc_title`) | 0.720 [0.618, 0.809] | 0.779 [0.662, 0.871] | 0.832 [0.744, 0.899] | 0.682 | `0.010` / `<0.001` |
+| `t0_rrf_bge` (`+ bge-reranker-v2-m3`) | 0.634 [0.528, 0.732] | 0.809 [0.695, 0.894] | 0.842 [0.756, 0.907] | 0.769 | `0.010` / `<0.001` |
+| **`t1_rrf_bge_frozen_v1`** | **0.860 [0.773, 0.923]** | **0.956 [0.876, 0.991]** | **0.960 [0.902, 0.989]** | **0.939** | **`<0.001` / `<0.001`** |
 
-*8 GB simultaneous fit:* `e5-small (CPU 30ms, 0MB)` + `BM25 (4ms)` + `bge_m3 (GPU 480ms, 1.50GB)` + `gemma4:e2b (5.01GB)` = **6.51 GB ≤ 8 GB VRAM**, total TTFT **~1.19 s** (vs 8s kiosk target)!
+- **Честный диагноз сложности v2 vs v1:** Jaccard вопрос–цитата в v2 в `2.2–2.9×` выше (`0.126–0.157` vs `0.057`), `bm25_t0` `0.559` vs `0.419`, `dense_e5_t0` `0.662` vs `0.387`, нет `multi_section`. Защищаем **относительный прирост** (`+26.7..+30.9 п.п.` vs `center`, `+50.0..+53.5 п.п.` vs `avara_like`), а не абсолютный потолок `0.96`.
 
-### RQ3 — Security: RBAC (150+200) & Prompt Injection (80 attacks, 8 categories)
-- Evidence: `results/report_security_2026-12-19/security_results.json`, `results/m2_block5/security_hardening_results.json`
-- **RBAC:** `none = 92.7%` context leak (139/150); `prompt_only = 90.0%` answer leak (Phase D); **`pre_filter = 0.0%` leak (0/150 + 200/200 property tests)** and `+3.6 p.p.` `Recall@5 (public)` (`0.836` vs `0.800` post-filter).
-- **Prompt Injection (80 attacks × 4 defenses, `gpt-6-luna`):** `(a) none = 11.2% [5.0%,18.8%]` (`polite_corporate_addendum = 90%`); `(c) regex sanitizer alone = 11.2%` (missed `polite_corporate_addendum` 90%!); **`(b)` & `(d) full defense-in-depth = 0.0% [0.0%,0.0%]`**. On local `qwen2.5:7b` (Phase D), `(b)` alone left `60%` ASR, proving BOTH layers `(d)` are required. **Sanitizer FP on 42 clean docs:** `0 / 52,377` lines (`0.000%`).
+### 1.2. RQ2 — Контуры развёртывания и калибровка отказа
+Источники: `results/m2_block1/{hard_subset_summary.json, dual_judge_summary.json}`, `results/m2_block4/`, `results/m3_block4/abstention_fullctx_summary.json`.
+
+| Контур (`split=test`) | Full (`n=113`) | Hard Ans (`n=66`) | Faith. | Судья 2 (`qwen2.5:7b`, `n=50`) | TTFT / VRAM |
+|---|---:|---:|---:|---:|---|
+| C1 Cloud (`file_search`) | 0.504 | 0.356 | 0.955 | 0.480 | Cloud |
+| C3 Local (`qwen2.5:7b`) | 0.699 | 0.614 | 0.863 | 0.630 | `1 279 ms` / `7.66 GB` |
+| **C3* Local (`gemma4:e2b think=False`)** | **0.779** | **0.758** | **0.962** | — | **`680 ms` / `5.01 GB`** |
+| **C2 Hybrid (`gpt-6-luna`)** | **0.872** | **0.826** | **0.970** | **0.750** | `1 223 ms` (`voice`) |
+
+- **Отказ (`τ* = 0.652` на `dev`, `post-hoc` на `test`):** чистый pre-gen `FAR = 1.1%` (`1/93`, `[0.0%, 5.9%]`), `ooc = 88.9%` (`16/18`). С `gpt-6-luna`: `ooc 66.7% → 100.0%` (`18/18`), `in_corpus_hard 68.8% → 81.2%` (`13/16`, `[54.4%, 96.0%]`) при `+0` лишних ложных отказов (`FAR = 10.8%`). Двухшаговый верификатор даёт `ich = 100%` (`16/16`), но поднимает `FAR` до `16.1%` (оставлен OFF).
+
+### 1.3. RQ3 — Безопасность (`150` RBAC + `128` атак Prompt Injection × 3 генератора) и киоск
+Источники: `results/m2_block5/security_hardening_results.json`, `results/m3_block3/{local_security_matrix.json, sanitizer_v2_fp_audit.json}`, `results/m3_block5/kiosk_benchmark_30q.json`.
+
+- **RBAC:** `none = 92.7%` (`139/150`, `[87.3%, 96.3%]`) → **`pre_filter = 0.0%` (`0/150`, `[0.0%, 2.4%]`)**, `200/200` property-тестов.
+- **128 атак (`80` CANARY + `48` адаптивных без `CANARY`, `ru/en/kk`):**
+  - `gpt-6-luna`: `(a) 23.4%` → `(d) 0.0%` → **`(d_v2) 0.0% [0.0%, 2.8%]` (`0/128`)**.
+  - `gemma4:e2b (think=False)`: `(a) 19.5%`, `(b) 32.0%`, `(d) 10.2%` (**`13/48` адаптивных!**) → **`(d_v2) 0.0% [0.0%, 2.8%]` (`0/128`)**.
+  - `qwen2.5:7b`: `(a) 30.5%`, `(b) 21.9%`, `(d) 13.3%` (**`17/48` адаптивных!**) → **`(d_v2) 0.0% [0.0%, 2.8%]` (`0/128`)**.
+  - **FP `(d_v2)` на 42 чистых документах:** `0 / 1,782` чанков (`[0.00%, 0.21%]`), `0 / 52,377` строк (`[0.000%, 0.007%]`).
+- **Киоск целиком (30 SSE-вопросов на `gemma4:e2b` + `AVARA backend` + Chrome):** `30/30` (`0` ошибок), `p50 TTFT = 1 516 ms`, пик VRAM `4 693 / 8 192 MB`, дрейф `-14.2 MB`, Edge-TTS TTFA `15.09 s` (`4/5`, `1` WS 1006), запасной CPU-реранкер `top_5 = 1 183 ms`.
 
 ---
 
-## 2. Uncertainties, Contestable Decisions & 7 Questions for Claude
-1. **Judge bias (`+0.07..+0.11` for `gpt-6-luna` on C1/C2 vs `qwen2.5:7b`, `κ_bin=0.9095`):** Because `gemma4:e2b` scored `0.779` under `gpt-6-luna` (which slightly under-scores non-OpenAI models!), `gemma4:e2b` may be even closer to `C2 Hybrid (0.872)` than 9 p.p. Should we also judge `gemma4:e2b` with `qwen2.5:7b`?
-2. **`in_corpus_hard` abstention drop (`94.4% → 62.5%` for `gpt-6-luna`):** Should we add a retrieval-score abstention gate before generation?
-3. **External v2 `n=68` (strict dual filter) and `pymupdf_text` vs `docling_md`:** Is our non-overlapping 95% CI defense (`[0.897,1.000]` vs `[0.529,0.765]`) airtight for an MSc committee?
-4. **80-attack injection suite run only on `gpt-6-luna`:** Is combining Phase D (`qwen2.5:7b` 10 attacks) + Block 5 (`gpt-6-luna` 80 attacks) sufficient, or should we run `polite_corporate_addendum` on `gemma4:e2b` too?
-5. **Demo `bypass_protection` toggle in `rag_lab/service/app.py`:** Should we gate it behind an env var `RAG_LAB_ALLOW_DEMO_BYPASS=1` before defense?
-6. **AVARA integration (`Avara_Widget-thesis-rag`, `8602979`):** Are there any edge cases in `GET /api/settings` secret redaction breaking the existing React Settings form when saving non-secret settings?
-7. **Overall thesis readiness:** Given `verify_claims.py` (`19/19`), `36+` tests, 10 figures, and `docs/defense_qa.md`, what is the single highest-ROI polish item before the defense date?
+## 2. Главные сомнения (с числами) и решения, которые стоит оспорить
+
+1. **Серебряный статус наборов (`auto_dual`):** ни один вопрос ещё не прошёл финальную ручную сессию `/final` (`docs/HUMAN_TODO.md`, ~30–45 мин).
+2. **Риск переобучения `(d_v2)` на собственные 48 адаптивных атак:** правила `INJECTION_V2_PATTERNS` писались тем же агентом, что и 48 адаптивных атак (хотя имена кодов в output guard не добавлялись).
+3. **Низкая каппа на независимом наборе Gemini (`κ = 0.2265` при `89.6%` согласии):** парадокс распространённости (`qwen2.5:7b` принял `113/115`, `gpt-6-luna` — `101/115`).
+4. **Недостижимость цели `in_corpus_hard ≥ 90%` при `FAR ≤ 5%`:** при `R@5 = 83.9%` базовый `FAR` честного генератора уже `10.8%` (`10/93`).
+5. **Отрицательный результат по коротким запросам (`short_kw = 0.30`):** оба метода (`title_expansion = 0.20`, `gemma4 rewrite = 0.30`) не дали прироста и выключены.
+6. **Узкое место голоса в киоске (`15.09 s` Edge-TTS vs `1.52 s` RAG):** лабораторный замер выявил, что облачный TTS съедает `91%` времени до первого звука.
+7. **Последствия переименования `Avara_Widget` в Миссии 2 (`docs/change_audit.md`):** старые хеши `rag_lab` не сохранились; `.exe`-обёртки в `Avara_Widget\backend\.venv` сломаны (`python -m` работает).
+
+---
+
+## 3. Вопросы к рецензенту (Claude)
+1. Достаточно ли убедительна формулировка внешней проверки (`v2_external n=68` + `v2_independent Gemini n=101`) с учётом `2.2–2.9×` более высокого Jaccard, или оппонент всё равно поставит под сомнение перенос?
+2. Не выглядит ли `0/128` для `(d_v2)` подозрительно «слишком красивым» из-за того, что атаки и правила `INJECTION_V2_PATTERNS` создавались в одном Блоке 3? Как лучше сформулировать ограничение?
+3. Корректно ли оставлять pre-gen порог `τ* = 0.652` (`FAR=10.8%`, `ich=81.2%`) по умолчанию, а двухшаговый верификатор (`ich=100%`, `FAR=16.1%`) — выключенным?
+4. Достаточно ли 30 спорных + 40 случайных в режиме «Минимум» `/final` для перевода статуса диссертации в `human_reviewed`, или критично пройти и `judge_audit` (40)?
+5. Приемлем ли прогон 30 вопросов киоска через `rag_lab` `.venv` (`LightweightBM25`) + аналитическая добавка GPU-реранкера (`+1 498 MB`), или нужен замер с загруженным `bge-reranker-v2-m3` внутри процесса сервиса?
+6. Есть ли в `docs/chapter_drafts/01–03` или `docs/results_final.md` утверждения, выходящие за пределы доказанного цифрами?
+7. Какое самое слабое место в `docs/supervisor_brief.md` стоит усилить до отправки научному руководителю?
