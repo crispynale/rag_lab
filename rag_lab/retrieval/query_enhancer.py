@@ -105,3 +105,26 @@ def enhance_query_fast(query: str) -> str:
         q = f"{cyr} | {q}"
     q = expand_acronyms(q)
     return q
+
+
+def expand_short_query_with_titles(
+    query: str,
+    doc_titles: List[Tuple[str, str]],
+    max_words: int = 4,
+) -> Tuple[str, bool]:
+    """Conditional short-query expansion (<= max_words) using matching document titles/orgs (zero LLM cost)."""
+    words = [w for w in re.findall(r"[A-Za-zА-Яа-яЁёӘІҢҒҮҰҚӨҺәіңғүұқөһ0-9]+", query or "") if len(w) >= 2]
+    if not words or len(words) > max_words:
+        return query, False
+    q_low = {w.lower()[:5] for w in words}
+    best_score = 0
+    best_title = ""
+    for org, title in doc_titles:
+        t_words = [w.lower()[:5] for w in re.findall(r"[A-Za-zА-Яа-яЁё0-9]+", f"{org} {title}") if len(w) >= 2]
+        score = len(q_low & set(t_words))
+        if score > best_score:
+            best_score = score
+            best_title = f"{org} {title}".strip()
+    if best_score >= 1 and best_title:
+        return f"{query} ({best_title})", True
+    return query, False
