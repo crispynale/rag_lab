@@ -1,0 +1,16 @@
+# Структура магистерской диссертации (`thesis_outline.md`)
+
+**Название:** *Development of a Corporate AI Assistant Based on RAG for Analysis of Internal Organizational Documents*
+
+- **Введение** — актуальность корпоративного RAG в Казахстане (двуязычие RU/EN, приватность, RBAC, киоск AVARA), постановка RQ1–RQ3, научная новизна и практическая значимость → [contributions.md](contributions.md).
+- **Глава 1. Обзор предметной области и существующих решений** — эволюция RAG (BM25, dense, hybrid RRF, cross-encoder rerankers), облачные (OpenAI `file_search`) vs локальные (Ollama) контуры, угрозы безопасности корпоративного RAG (RBAC leakage, indirect prompt injection), аудит исходного состояния платформы AVARA → `avara_technical_report.md`.
+- **Глава 2. Архитектура и методология экспериментального исследования** — сбор и гигиена корпуса v1 (22 док.) и v2 (20 новых док. = 42 активных), пайплайн ingest (единая очистка колонтитулов, жёсткий лимит 480 токенов, `prepend_doc_title`), формирование серебряного набора (`goldset_silver_v2.jsonl`, 351 Q), дисциплина `dev`/`test`, парный bootstrap и поправка Холма–Бонферрони, архитектура безопасности RBAC + Prompt Injection → [methodology.md](methodology.md).
+- **Глава 3. Экспериментальные результаты (RQ1–RQ3)**
+  - *3.1. RQ1 — Факторы качества поиска (P1–P7, контрольные бейзлайны, внешняя проверка v2):* таблицы и рисунки `docs/figures/fig_P1_parser.png`, `fig_P3_prepend_title.png`, `fig_P5_reranker.png`, `fig_P7_baseline_vs_best.png`, `fig_quality_vs_latency.png` → [results_summary.md](results_summary.md), [external_validation.md](external_validation.md).
+  - *3.2. RQ2 — Облачный, гибридный и локальный (8 ГБ VRAM) контуры:* полное и трудное подмножество (`n=66`), двойной судья (`n=150`), сравнение 4 локальных моделей (`3B–8B`) и размещение на 8 ГБ VRAM, рисунки `phase_c_contours_quality.png`, `phase_c_quality_vs_latency.png` → [benchmark_hardening.md](benchmark_hardening.md), [local_contour_report.md](local_contour_report.md).
+  - *3.3. RQ3 — Контроль доступа и защита от Prompt Injection:* `150` кросс-ролевых запросов, `200` property-based тестов, `80` атак 8 категорий, аудит ложных срабатываний на `52 377` строках, рисунки `phase_d_rbac_leakage.png`, `phase_d_injection_asr.png` → [security_hardening_report.md](security_hardening_report.md).
+  - *3.4. Анализ ошибок, робастность и голосовой режим киоска:* таксономия 67 ошибок, 100 возмущённых запросов, пилотный казахский (`n=30`), `gen_voice_kiosk` → [error_analysis.md](error_analysis.md).
+- **Глава 4. Программная реализация и интеграция с платформой AVARA** — FastAPI-сервис `rag_lab/service/` ([service_api.md](service_api.md)), интеграция в ветку `thesis/rag-integration` ([avara_integration_plan.md](avara_integration_plan.md), [avara_merge_guide.md](avara_merge_guide.md)), 8 сценариев защиты ([demo_scenarios.md](demo_scenarios.md)).
+- **Глава 5. Угрозы валидности и ограничения** → [threats_to_validity.md](threats_to_validity.md), `docs/red_team_*.md`.
+- **Заключение и направления дальнейших исследований** → [final_report_m2.md](final_report_m2.md).
+- **Приложения:** воспроизведение ([reproduce.md](reproduce.md)), журнал решений ([decisions.md](decisions.md)), чек-лист ручной верификации ([HUMAN_TODO.md](HUMAN_TODO.md)).
