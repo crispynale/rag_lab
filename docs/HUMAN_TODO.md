@@ -27,8 +27,14 @@
 
 ## 3. Проверка и слияние ветки AVARA (`thesis/rag-integration`, ~10 минут)
 1. Запустить сервис `rag_lab`: `.\scripts\start_service.ps1`
-2. Запустить AVARA из worktree `D:\Univesrity based\Self_Study\Programming\Antigravity\Avara_Widget-thesis-rag`, выбрать «Провайдер RAG → Корпоративный RAG (rag_lab Thesis)» и проверить 2–3 сценария из `docs/demo_scenarios.md`.
+2. Запустить AVARA из worktree `D:\Univesrity based\Self_Study\Programming\Antigravity\Avara_Widget-thesis-rag` (используя `..\Avara_Widget\backend\.venv\Scripts\python.exe -m uvicorn server:app --host 127.0.0.1 --port 8080`), выбрать «Провайдер RAG → Корпоративный RAG (rag_lab Thesis)» и проверить 2–3 сценария из `docs/demo_scenarios.md`.
 3. При готовности смержить по инструкции в `docs/avara_merge_guide.md`.
 
-## 4. Организационные шаги для внедрения в AITU (после защиты)
+## 4. Действия после переименования папки в `Avara_Widget` (см. `docs/change_audit.md`, ~5 минут)
+1. **Переподключить Chrome-расширение:** в `chrome://extensions/` удалить старую ссылку и загрузить распакованное расширение из `D:\Univesrity based\Self_Study\Programming\Antigravity\Avara_Widget-thesis-rag\dist-extension` (или `Avara_Widget\dist-extension` после слияния).
+2. **Обновить путь проекта в Codex / IDE:** если проект открывался из старой папки, переоткрыть `D:\Univesrity based\Self_Study\Programming\Antigravity\Avara_Widget`.
+3. **Опционально — пересоздать `Avara_Widget\backend\.venv`:** после переименования `.exe`-обёртки (`uvicorn.exe`, `pip.exe`) содержат старый путь; пока достаточно запускать `python.exe -m uvicorn` и `python.exe -m pip`, либо пересоздать venv.
+4. **Решить судьбу коммита `c5bb3e3` на `Avara_Widget/main`:** ветка `main` сейчас `ahead 1` относительно `origin/main` (1 строка в `ANTIGRAVITY_HANDOFF.md`) — решить, пушить ли его в `origin` или откатить.
+
+## 5. Организационные шаги для внедрения в AITU (после защиты)
 - Согласовать матрицу ролей `configs/security/roles.yaml` с ИТ-службой AITU и перевести `user_role` с клиентского селектора на серверный JWT/SSO.
