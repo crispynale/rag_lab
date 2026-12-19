@@ -1,0 +1,9 @@
+name: hybrid_rrf_e5base_bge
+mode: hybrid
+fusion: rrf
+rrf_k: 60
+candidate_k: 50
+tokenization: stem
+dense_model: intfloat/multilingual-e5-base
+rerank: bge_m3
+rerank_top_n: 30

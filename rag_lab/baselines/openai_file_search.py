@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional, Tuple
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
+from rag_lab.cost_ledger import assert_budget_available, log_api_cost
 from rag_lab.eval.metrics import aggregate_metrics, evaluate_single_question
 from rag_lab.ingest.chunkers import TokenCounter
 from rag_lab.secrets import get_openai_key_with_source
@@ -122,6 +123,7 @@ def run_openai_file_search(
 
     # Pre-flight conservative cost estimate: ~4000 input tokens + 80 output tokens per query
     est_preflight_usd = len(questions) * (4000 / 1_000_000 * in_price_per_1m + 80 / 1_000_000 * out_price_per_1m)
+    assert_budget_available(est_preflight_usd)
     print(f"Pre-flight cost estimate for {len(questions)} queries: ~${est_preflight_usd:.4f} (limit=${max_cost_usd:.2f})", flush=True)
     if est_preflight_usd > max_cost_usd:
         raise RuntimeError(
@@ -292,6 +294,16 @@ def run_openai_file_search(
         print(f"Cleanup: deleted {deleted_files}/{len(uploaded_file_ids)} uploaded files", flush=True)
 
     est_cost = (total_in_tok / 1_000_000) * in_price_per_1m + (total_out_tok / 1_000_000) * out_price_per_1m
+    log_api_cost(
+        phase="B",
+        script="rag_lab/baselines/openai_file_search.py",
+        model=model,
+        api_calls=len(per_q),
+        input_tokens=total_in_tok,
+        output_tokens=total_out_tok,
+        cost_usd=est_cost,
+        note=f"{exp_id} (split={split}, n={len(per_q)})",
+    )
     agg = aggregate_metrics(per_q, n_boot=1000, seed=seed)
     avg_lat = round(sum(latencies_ms) / max(1, len(latencies_ms)), 2)
 

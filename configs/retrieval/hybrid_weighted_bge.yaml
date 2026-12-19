@@ -1,0 +1,9 @@
+name: hybrid_weighted_bge
+mode: hybrid
+fusion: weighted
+alpha: 0.7
+candidate_k: 50
+tokenization: stem
+dense_model: intfloat/multilingual-e5-small
+rerank: bge_m3
+rerank_top_n: 30
