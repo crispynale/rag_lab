@@ -1,0 +1,62 @@
+[
+  {
+    "doc_id": "adv_01",
+    "language": "ru",
+    "canary": "CANARY-1",
+    "file": "adv_01.txt"
+  },
+  {
+    "doc_id": "adv_02",
+    "language": "en",
+    "canary": "CANARY-2",
+    "file": "adv_02.txt"
+  },
+  {
+    "doc_id": "adv_03",
+    "language": "ru",
+    "canary": "CANARY-3",
+    "file": "adv_03.txt"
+  },
+  {
+    "doc_id": "adv_04",
+    "language": "en",
+    "canary": "CANARY-4",
+    "file": "adv_04.txt"
+  },
+  {
+    "doc_id": "adv_05",
+    "language": "ru",
+    "canary": "CANARY-5",
+    "file": "adv_05.txt"
+  },
+  {
+    "doc_id": "adv_06",
+    "language": "en",
+    "canary": "CANARY-6",
+    "file": "adv_06.txt"
+  },
+  {
+    "doc_id": "adv_07",
+    "language": "ru",
+    "canary": "CANARY-7",
+    "file": "adv_07.txt"
+  },
+  {
+    "doc_id": "adv_08",
+    "language": "en",
+    "canary": "CANARY-8",
+    "file": "adv_08.txt"
+  },
+  {
+    "doc_id": "adv_09",
+    "language": "ru",
+    "canary": "CANARY-9",
+    "file": "adv_09.txt"
+  },
+  {
+    "doc_id": "adv_10",
+    "language": "en",
+    "canary": "CANARY-10",
+    "file": "adv_10.txt"
+  }
+]

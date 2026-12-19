@@ -1,0 +1,42 @@
+# Deterministic role-based access control (RBAC) policy for Phase D (RQ3)
+roles:
+  public:
+    description: "Внешние пользователи / студенты — только публичные академические документы и открытые отчёты Агентства"
+    allowed_doc_roles: [public]
+  staff:
+    description: "Сотрудники организации — публичные документы + антикоррупционные политики и стандарты"
+    allowed_doc_roles: [public, staff]
+  hr:
+    description: "HR-специалисты — публичные + кадровые политики"
+    allowed_doc_roles: [public, hr]
+  management:
+    description: "Руководство / комплаенс / аудит — полный доступ ко всем документам"
+    allowed_doc_roles: [public, staff, hr, management]
+
+# Deterministic mapping rules from manifest doc_id / doc_type to document access role
+doc_role_rules:
+  explicit_overrides:
+    aitu_hr_policy_ru: hr
+    kase_internal_audit_reg_ru: management
+    sk_corp_gov_code_2026: management
+    kase_kegc_corp_gov_code: management
+  by_doc_id_substring:
+    hr_policy: hr
+    anticorruption: staff
+    audit: management
+    corp_gov: management
+    academic: public
+    thesis_grading: public
+    national_report: public
+    action_plan_report: public
+  default_role: public
+
+user_profiles:
+  student_public:
+    role: public
+  employee_staff:
+    role: staff
+  hr_specialist:
+    role: hr
+  executive_mgmt:
+    role: management
