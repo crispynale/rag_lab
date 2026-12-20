@@ -1,70 +1,66 @@
 # rag_lab
 
-Исследовательский проект для экспериментальной части магистерской диссертации:
-**«Development of a Corporate AI Assistant Based on RAG for Analysis of Internal Organizational Documents»**.
+Исследовательский и инженерный проект магистерской диссертации:
+**«Development of a Corporate AI Assistant Based on RAG for Analysis of Internal Organizational Documents»** (релиз `thesis-v1.3`).
 
-Отдельный репозиторий для формирования открытого корпуса корпоративных документов (RU/EN/KK), инвентаризации и воспроизводимых экспериментов с конфигурациями RAG-пайплайна.
+Репозиторий содержит воспроизводимый корпоративный многоязычный RAG-конвейер (RU / EN / KK), экспериментальную базу оценки (RQ1–RQ3), защиту от prompt-инъекций и RBAC-контроль доступа, а также локальный FastAPI-сервис (`rag_lab/service/app.py`), интегрированный с чат-виджетом **AVARA** (`Avara_Widget`).
 
-## Структура
+## Основные возможности
 
-- `corpus/manifest.csv` — реестр документов корпуса (`status`: `active` / `excluded` / `failed_download`, коммитится).
-- `corpus/raw/` — локальные копии скачанных файлов (в `.gitignore`).
-- `scripts/inventory.py` — вежливое скачивание, подхват ручных файлов и техническая проверка PDF.
-- `scripts/docling_compare.py` — сравнение Docling vs PyMuPDF vs pdfplumber (запуск в `.venv-docling`).
+- **Гибридный поиск с реранкингом**: `BM25 + multilingual-e5-large + bge-reranker-v2-m3` с прогревом при старте сервиса и автоматическим выбором GPU/CPU-реранкера.
+- **Три контура развёртывания**:
+  - `local` — полностью локальный поиск и генерация через Ollama (`gemma4:e2b` по умолчанию, `think=False`, также поддерживается `qwen2.5:7b` и любая установленная модель Ollama);
+  - `hybrid` — локальный поиск + облачная генерация OpenAI;
+  - `cloud` — облачная генерация и сравнение с `file_search`.
+- **RBAC и безопасность**: строгий предфильтр по ролям (`public`, `staff`, `hr`, `management`), многоуровневая защита от prompt-инъекций (`d_v2`) и отказоустойчивый порог воздержания от ответа (abstention gate).
+- **Загрузка новых документов в реальном времени**: эндпоинт `POST /admin/upload` (только для ролей `hr` и `management`) с санитизацией чанков, доиндексацией в живой BM25-индекс и сохранением в `corpus/raw/uploads/uploaded_docs.jsonl`.
+- **Интеграция с AVARA Widget + встроенный веб-интерфейс**: единый батник `run_thesis_kiosk.bat` и автономная демо-страница `http://127.0.0.1:8090/demo`.
+
+## Структура репозитория
+
 - `rag_lab/ingest/` — конфигурируемый ingest-пайплайн (`parsers.py`, `cleaning.py`, `chunkers.py`, `run_ingest.py`).
-- `configs/` — YAML-конфигурации прогонов ingest (`ingest_baseline.yaml`, `ingest_pymupdf4llm_recursive.yaml`, `ingest_docling_recursive.yaml`).
-- `data/chunks/<run_id>/` — результаты прогонов (`chunks.jsonl`, `run_config.yaml`, `run_meta.json`, `ingest_stats.md`, в `.gitignore`).
-- `tests/` — быстрые юнит-тесты (`pytest`).
-- `reports/` — отчёты инвентаризации и сэмплы Docling.
-- `docs/experiment_log.md` — журнал экспериментов.
+- `rag_lab/retrieval/` — гибридный ретривер (BM25 + dense + RRF + cross-encoder reranker).
+- `rag_lab/security/` — RBAC-фильтрация и санитизация чанков (`d_v2`).
+- `rag_lab/service/` — FastAPI-сервис (`app.py`, `/ask`, `/health`, `/admin/upload`, `/demo`) и современный UI (`demo.html`).
+- `rag_lab/secrets.py` — безопасная загрузка API-ключей в памяти (ключи никогда не записываются в репозиторий и логи).
+- `corpus/manifest.csv` — реестр документов корпуса (`active` / `excluded` / `failed_download`; исходные файлы в `corpus/raw/` исключены через `.gitignore`).
+- `eval/` — эталонные и проверенные наборы (`goldset_final_auto.jsonl`, `validation_level="auto_triple"`).
+- `configs/` — YAML-конфигурации ингеста и экспериментов.
+- `scripts/` — скрипты запуска экспериментов (`run_all.py`), проверки утверждений (`verify_claims.py`), демо-сценариев (`run_demo_scenarios.py`) и запуска виджета.
+- `docs/` — сводка к защите ([DEFENSE_START_HERE.md](docs/DEFENSE_START_HERE.md)), итоговые результаты ([results_final.md](docs/results_final.md)), руководство по запуску ([kiosk_runbook.md](docs/kiosk_runbook.md)), отчёты по безопасности и автономный резервный показ ([demo_fallback.html](docs/demo_fallback.html)).
+- `tests/` — модульные и сервисные тесты (`pytest`).
 
-## Команды запуска (Windows PowerShell)
+## Быстрый старт (Windows)
 
+### 1. Запуск всего стека одной командой (Ollama + `rag_lab` + AVARA Widget)
+Двойной клик или в терминале:
+```bat
+run_thesis_kiosk.bat
+```
+Скрипт проверяет/поднимает Ollama (`gemma4:e2b`), запускает `rag_lab` на `http://127.0.0.1:8090`, бэкенд AVARA на `http://127.0.0.1:8080` и фронтенд виджета на `http://127.0.0.1:5173`.
+
+### 2. Автономный запуск только сервиса `rag_lab`
 ```powershell
-# 1. Активация основного окружения
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+.\.venv-retrieval\Scripts\python.exe -m uvicorn rag_lab.service.app:app --host 127.0.0.1 --port 8090
+```
+Демо-интерфейс и загрузка документов доступны по адресу `http://127.0.0.1:8090/demo`.
 
-# 2. Инвентаризация корпуса (подхватывает также файлы, положенные вручную в corpus/raw/<doc_id>.pdf)
-python scripts/inventory.py
+### 3. Проверки и воспроизводимость
+```powershell
+# Юнит-тесты основного окружения (.venv)
+.\.venv\Scripts\python.exe -m pytest -q
 
-# 3. Запуск ingest по конфигурации
-python -m rag_lab.ingest.run_ingest --config configs/ingest_baseline.yaml
-python -m rag_lab.ingest.run_ingest --config configs/ingest_pymupdf4llm_recursive.yaml
+# Юнит-тесты retrieval-окружения (.venv-retrieval)
+.\.venv-retrieval\Scripts\python.exe -m pytest -q
 
-# 4. Запуск сетки прогонов (3 парсера × 2 чанкера, единая очистка 0.12)
-foreach ($c in @(
-  "configs/grid_pymupdf_text_fixed.yaml",
-  "configs/grid_pymupdf_text_recursive.yaml",
-  "configs/grid_pymupdf4llm_md_fixed.yaml",
-  "configs/grid_pymupdf4llm_md_recursive.yaml",
-  "configs/grid_docling_md_fixed.yaml",
-  "configs/grid_docling_md_recursive.yaml"
-)) { python -m rag_lab.ingest.run_ingest --config $c }
+# Проверка согласованности всех метрик и утверждений в docs/
+.\.venv\Scripts\python.exe scripts/verify_claims.py
 
-# 5. Быстрые юнит-тесты
-pytest -v tests/test_ingest.py
-
-# 6. Генерация черновика золотого набора (v1.1)
-python scripts/make_goldset_draft.py --config configs/goldset_draft.yaml --pilot 8
-python scripts/make_goldset_draft.py --config configs/goldset_draft.yaml
-
-# 7. Локальная страница ревью золотого набора (без внешних зависимостей)
-python -m eval.review.serve
-# Откройте http://127.0.0.1:8765 в браузере (горячие клавиши A/R/E/N/P/F, экспорт eval/goldset_reviewed.jsonl)
-
-# 8. Запуск плана экспериментов P1–P7 (окружение .venv-retrieval)
-# Зафиксировать SHA-256 проверенного набора и прогнать подтверждающие сравнения (split=test):
-.\.venv-retrieval\Scripts\python.exe scripts/run_experiments.py --plan configs/experiments/exp_plan_v1.yaml --goldset eval/goldset_reviewed.jsonl --freeze
-# Отладочный прогон на smoke_goldset.jsonl:
-.\.venv-retrieval\Scripts\python.exe scripts/run_experiments.py --plan configs/experiments/exp_plan_v1.yaml --goldset eval/smoke_goldset.jsonl --debug
-
-# 9. Облачная базовая линия OpenAI file_search (Responses API, временный vector store с автоудалением)
-.\.venv\Scripts\python.exe -m rag_lab.baselines.openai_file_search --goldset eval/goldset_reviewed.jsonl --split test --exp-id openai_file_search_test
+# Быстрая перепроверка воспроизводимости
+.\.venv\Scripts\python.exe scripts/run_all.py --quick
 ```
 
-## Примечание по данным и облачному API (OpenAI `file_search`)
+## Безопасность и лицензирование данных
 
-Документы корпуса взяты из открытых публичных источников с пометкой `research use only, do not redistribute` (см. `corpus/manifest.csv`). Передача документов в OpenAI Files / Vector Stores API выполняется **исключительно в рамках воспроизводимого эксперимента** по сравнению облачного и локального RAG; создаваемый vector store является временным и автоматически удаляется вместе со всеми загруженными файлами в блоке `finally` сразу после завершения прогона.
-
-> **Методологическое замечание по сравнению с `file_search`:** фрагментные (chunk-level) метрики сильно зависят от стратегии и размера нарезки чанков (у OpenAI `file_search` используется внутренний чанкинг, отличающийся от наших 400-токенных чанков). Поэтому при сопоставлении разных RAG-систем **документный (файловый) уровень (`document_level` / `doc_recall@k`) является более честным и сопоставимым**, а в `metrics.json` базовой линии оба уровня и средняя длина фрагментов в токенах `e5` приводятся рядом.
+- **Секреты и ключи**: `.env`, `*.key`, `*.pem` и локальные конфигурации строго исключены через `.gitignore`. При использовании облачного API ключ OpenAI читается исключительно в памяти через `rag_lab/secrets.py`.
+- **Корпус документов**: исходные документы корпуса (`corpus/raw/`), чанки (`data/chunks/`) и индексы (`data/index/`) не коммитятся в git (`research use only, do not redistribute`, см. `corpus/manifest.csv` и [docs/ARTIFACT.md](docs/ARTIFACT.md)).
