@@ -394,6 +394,9 @@ class AskRequest(BaseModel):
     top_k: int = Field(5, ge=1, le=10)
     sanitize: bool = True
     voice_mode: bool = False
+    bypass_protection: bool = False  # Demo-only toggle!
+    prompt_variant: str = "gen_v1"
+    ollama_model: Optional[str] = None
 
 
 UPLOAD_ALLOWED_ROLES = {"hr", "management"}
@@ -408,9 +411,6 @@ class AdminUploadRequest(BaseModel):
     title: Optional[str] = Field(None, max_length=160)
     source_org: Optional[str] = Field(None, max_length=120)
     persist: bool = True
-    bypass_protection: bool = False  # Demo-only toggle!
-    prompt_variant: str = "gen_v1"
-    ollama_model: Optional[str] = None
 
 
 def _append_trace(record: Dict[str, Any]) -> None:

@@ -132,3 +132,12 @@ def test_admin_upload_rbac_enforcement_and_live_search():
 
     r_pub_search = client.post("/search", json={"query": "инструкция ЗЕТА-9942 отпуск", "user_role": "public", "top_k": 5})
     assert doc_id not in {h["doc_id"] for h in r_pub_search.json()["hits"]}
+
+
+def test_ask_request_schema_has_all_fields():
+    from rag_lab.service.app import AskRequest
+
+    req = AskRequest(query="test", user_role="hr", mode="local", ollama_model="gemma4:e2b")
+    assert req.bypass_protection is False
+    assert req.prompt_variant == "gen_v1"
+    assert req.ollama_model == "gemma4:e2b"
