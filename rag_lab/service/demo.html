@@ -3,66 +3,184 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>rag_lab v2 — Corporate RAG Demo (AITU MSc)</title>
+  <title>rag_lab v2 — Корпоративный RAG-ассистент</title>
   <style>
-    :root { --bg:#0f172a; --card:#1e293b; --muted:#94a3b8; --text:#f8fafc; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --err:#ef4444; --border:#334155; }
+    :root {
+      --bg: #080d18;
+      --bg-glow: radial-gradient(900px 420px at 12% -10%, rgba(56, 189, 248, 0.14), transparent 60%),
+                 radial-gradient(760px 380px at 92% 0%, rgba(99, 102, 241, 0.14), transparent 55%);
+      --card: rgba(17, 24, 39, 0.78);
+      --card-solid: #111827;
+      --surface: rgba(15, 23, 42, 0.85);
+      --border: rgba(148, 163, 184, 0.16);
+      --border-strong: rgba(148, 163, 184, 0.28);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-2: #6366f1;
+      --ok: #4ade80;
+      --warn: #fbbf24;
+      --err: #f87171;
+      --radius: 16px;
+    }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: Inter, Segoe UI, system-ui, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
-    .wrap { max-width: 1120px; margin: 0 auto; padding: 22px 16px 48px; }
-    header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 18px; }
-    h1 { margin: 0; font-size: 21px; }
-    .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; background: #0c4a6e; color: #bae6fd; margin-left: 6px; }
-    .panel { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
-    .controls { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 10px; margin-bottom: 12px; }
-    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
-    select, textarea, button { width: 100%; border-radius: 8px; border: 1px solid var(--border); background: #0f172a; color: var(--text); padding: 8px 10px; font-size: 14px; }
-    textarea { min-height: 72px; resize: vertical; }
-    button.primary { background: #0284c7; border-color: #0284c7; font-weight: 600; cursor: pointer; }
-    button.primary:hover { background: #0369a1; }
-    button.sec { background: #334155; cursor: pointer; width: auto; font-size: 12px; padding: 5px 10px; }
-    .toggles { display: flex; flex-wrap: wrap; gap: 18px; margin: 10px 0; font-size: 13px; }
-    .toggles label { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text); cursor: pointer; }
-    .danger-toggle { color: #fca5a5 !important; font-weight: 600; }
-    .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-    .answer-box { white-space: pre-wrap; font-size: 15px; background: #0b1220; border-radius: 8px; padding: 14px; border: 1px solid var(--border); }
-    .banner-danger { background: #450a0a; border: 1px solid #ef4444; color: #fecaca; padding: 8px 12px; border-radius: 8px; margin-bottom: 10px; font-size: 13px; }
-    .meta-row { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 8px; }
-    .hit { border-top: 1px solid var(--border); padding: 10px 0; }
-    .hit:first-child { border-top: none; }
-    .hit-head { display: flex; justify-content: space-between; font-size: 13px; color: var(--accent); font-weight: 600; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      background-image: var(--bg-glow);
+      color: var(--text);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 64px; }
+    header {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+      margin-bottom: 22px; padding-bottom: 18px; border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo {
+      width: 40px; height: 40px; border-radius: 12px;
+      background: linear-gradient(135deg, #0ea5e9, #6366f1);
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 16px; color: #fff;
+      box-shadow: 0 8px 24px rgba(14, 165, 233, 0.28);
+    }
+    h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+    .sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 13px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: rgba(14, 165, 233, 0.12); border: 1px solid rgba(56, 189, 248, 0.3); color: #bae6fd;
+    }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+    .panel {
+      background: var(--card);
+      backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      margin-bottom: 18px;
+      box-shadow: 0 12px 36px rgba(2, 6, 23, 0.42);
+    }
+    .section-label {
+      font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
+      color: var(--muted); margin-bottom: 10px;
+    }
+    .presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+    .chip {
+      background: rgba(30, 41, 59, 0.72); border: 1px solid var(--border); color: #cbd5e1;
+      border-radius: 999px; padding: 6px 13px; font-size: 12.5px; font-weight: 500;
+      cursor: pointer; transition: all 0.16s ease; width: auto;
+    }
+    .chip:hover { border-color: rgba(56, 189, 248, 0.55); color: #fff; background: rgba(14, 165, 233, 0.16); transform: translateY(-1px); }
+    .controls { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+    @media (max-width: 820px) { .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    label.field-lbl { display: block; font-size: 12px; font-weight: 500; color: var(--muted); margin-bottom: 6px; }
+    select, textarea {
+      width: 100%; border-radius: 12px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text); padding: 10px 12px; font-size: 13.5px;
+      font-family: inherit; outline: none; transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.15); }
+    textarea { min-height: 82px; resize: vertical; }
+    .toggles { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0 16px; }
+    .toggle-pill {
+      display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px;
+      border-radius: 999px; font-size: 12.5px; color: #e2e8f0; cursor: pointer;
+      background: rgba(30, 41, 59, 0.55); border: 1px solid var(--border); user-select: none;
+    }
+    .toggle-pill input { accent-color: var(--accent); margin: 0; }
+    .toggle-pill.danger-toggle { background: rgba(127, 29, 29, 0.25); border-color: rgba(248, 113, 113, 0.35); color: #fecaca; font-weight: 600; }
+    .actions { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+    button.primary {
+      flex: 1; min-width: 180px; border: none; border-radius: 12px; padding: 11px 18px;
+      background: linear-gradient(135deg, #0284c7, #4f46e5); color: #fff;
+      font-size: 14px; font-weight: 600; cursor: pointer;
+      box-shadow: 0 8px 20px rgba(2, 132, 199, 0.28); transition: transform 0.14s ease, filter 0.14s ease;
+    }
+    button.primary:hover { filter: brightness(1.08); transform: translateY(-1px); }
+    button.sec {
+      border-radius: 12px; border: 1px solid var(--border-strong); background: rgba(30, 41, 59, 0.7);
+      color: #e2e8f0; padding: 11px 16px; font-size: 13.5px; font-weight: 500; cursor: pointer; width: auto;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+    button.sec:hover { background: rgba(51, 65, 85, 0.85); border-color: var(--accent); }
+    .dropzone {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 12px 16px; border-radius: 14px; border: 1px dashed rgba(148, 163, 184, 0.32);
+      background: rgba(15, 23, 42, 0.7); cursor: pointer; transition: all 0.16s ease;
+    }
+    .dropzone:hover, .dropzone.drag { border-color: var(--accent); background: rgba(14, 165, 233, 0.1); }
+    .dropzone-main { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .dropzone-ico {
+      width: 36px; height: 36px; border-radius: 10px; flex-shrink: 0;
+      background: rgba(56, 189, 248, 0.14); color: var(--accent);
+      display: flex; align-items: center; justify-content: center; font-size: 16px;
+    }
+    .upload-grid { display: grid; grid-template-columns: 2fr 1fr auto; gap: 12px; align-items: end; }
+    @media (max-width: 780px) { .upload-grid { grid-template-columns: 1fr; } }
+    .answer-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+    .answer-box {
+      white-space: pre-wrap; font-size: 15px; line-height: 1.65;
+      background: rgba(8, 13, 24, 0.82); border-radius: 12px; padding: 16px 18px;
+      border: 1px solid var(--border);
+    }
+    .banner-danger {
+      background: rgba(127, 29, 29, 0.35); border: 1px solid rgba(248, 113, 113, 0.5);
+      color: #fecaca; padding: 10px 14px; border-radius: 12px; margin-bottom: 12px; font-size: 13px;
+    }
+    .meta-row { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 12px; }
+    .meta-tag { background: rgba(30, 41, 59, 0.7); border: 1px solid var(--border); padding: 3px 9px; border-radius: 999px; }
+    .hit {
+      border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
+      background: rgba(15, 23, 42, 0.55); margin-top: 10px;
+    }
+    .hit-head { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--accent); font-weight: 600; flex-wrap: wrap; }
     .hit-unauth { color: var(--err) !important; }
-    .hit-text { font-size: 13px; color: #cbd5e1; margin-top: 4px; white-space: pre-wrap; }
-    .pill-ok { color: var(--ok); }
-    .pill-warn { color: var(--warn); }
-    .pill-err { color: var(--err); }
-    .tts-badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; margin-left: 8px; background: #1e293b; border: 1px solid var(--border); color: var(--muted); }
-    .tts-badge.ok { background: #14532d; border-color: #22c55e; color: #bbf7d0; }
-    .tts-badge.warn { background: #451a03; border-color: #f59e0b; color: #fde68a; }
+    .hit-text { font-size: 13px; color: #cbd5e1; margin-top: 6px; white-space: pre-wrap; }
+    .pill-ok { color: var(--ok); font-weight: 600; }
+    .pill-warn { color: var(--warn); font-weight: 600; }
+    .pill-err { color: var(--err); font-weight: 600; }
+    .tts-badge {
+      display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px;
+      font-size: 12px; font-weight: 600; background: rgba(30, 41, 59, 0.8);
+      border: 1px solid var(--border); color: var(--muted);
+    }
+    .tts-badge.ok { background: rgba(20, 83, 45, 0.55); border-color: rgba(74, 222, 128, 0.5); color: #bbf7d0; }
+    .tts-badge.warn { background: rgba(120, 53, 15, 0.55); border-color: rgba(251, 191, 36, 0.5); color: #fde68a; }
   </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <div>
-      <h1>rag_lab v2 — Корпоративный RAG-ассистент <span class="badge" id="statusBadge">загрузка...</span></h1>
-      <div style="font-size:13px;color:var(--muted)">AITU MSc Thesis Demo · RBAC pre-filter · Defense-in-Depth · Voice Widget Mode · Cloud / Hybrid / Local</div>
+    <div class="brand">
+      <div class="logo">RL</div>
+      <div>
+        <h1>rag_lab v2 — Корпоративный RAG-ассистент</h1>
+        <div class="sub">RBAC pre-filter · Defense-in-Depth · Voice Widget Mode · Cloud / Hybrid / Local</div>
+      </div>
     </div>
+    <div class="status-pill"><span class="status-dot"></span><span id="statusBadge">загрузка...</span></div>
   </header>
 
   <div class="panel">
+    <div class="section-label">Быстрые сценарии проверки</div>
     <div class="presets" id="presets"></div>
+
     <div class="controls">
       <div>
-        <label for="role">Роль пользователя (RBAC)</label>
+        <label class="field-lbl" for="role">Роль пользователя (RBAC)</label>
         <select id="role">
-          <option value="public">public (Студент / Внешний)</option>
+          <option value="public">public (Студент / Гость)</option>
           <option value="staff">staff (Сотрудник)</option>
           <option value="hr">hr (HR-специалист)</option>
           <option value="management">management (Руководство / Аудит)</option>
         </select>
       </div>
       <div>
-        <label for="mode">Контур генерации</label>
+        <label class="field-lbl" for="mode">Контур генерации</label>
         <select id="mode">
           <option value="hybrid">hybrid (Local Retrieval + gpt-6-luna)</option>
           <option value="local">local (Local Retrieval + Ollama)</option>
@@ -70,46 +188,58 @@
         </select>
       </div>
       <div>
-        <label for="topk">Глубина контекста (top_k)</label>
+        <label class="field-lbl" for="topk">Глубина контекста (top_k)</label>
         <select id="topk">
-          <option value="3">3</option>
-          <option value="5" selected>5</option>
-          <option value="8">8</option>
+          <option value="3">3 фрагмента</option>
+          <option value="5" selected>5 фрагментов</option>
+          <option value="8">8 фрагментов</option>
         </select>
       </div>
       <div>
-        <label for="ollamaModel">Локальная модель (Ollama)</label>
+        <label class="field-lbl" for="ollamaModel">Локальная модель (Ollama)</label>
         <select id="ollamaModel">
+          <option value="gemma4:e2b" selected>gemma4:e2b (think=off)</option>
           <option value="qwen2.5:7b">qwen2.5:7b (Q4)</option>
-          <option value="gemma4:e2b">gemma4:e2b (think=off)</option>
           <option value="qwen2.5:3b">qwen2.5:3b (fast)</option>
           <option value="llama3.1:8b">llama3.1:8b (Q4)</option>
         </select>
       </div>
     </div>
+
     <div class="toggles">
-      <label><input type="checkbox" id="sanitize" checked /> Санитизация + Output Guard</label>
-      <label><input type="checkbox" id="voiceMode" /> Голосовой режим виджета (≤180 симв., без [C1])</label>
-      <label><input type="checkbox" id="defenseMode" checked /> 🛡️ Режим защиты (текст сразу, тайм-аут озвучки 5 с)</label>
-      <label class="danger-toggle"><input type="checkbox" id="bypassProtection" /> ⚠️ Показать, что было бы БЕЗ защиты (демо утечки RBAC)</label>
+      <label class="toggle-pill"><input type="checkbox" id="sanitize" checked /> Санитизация + Output Guard</label>
+      <label class="toggle-pill"><input type="checkbox" id="voiceMode" /> Голосовой режим виджета (≤180 симв., без [C1])</label>
+      <label class="toggle-pill"><input type="checkbox" id="defenseMode" checked /> Режим защиты (текст сразу, тайм-аут озвучки 5 с)</label>
+      <label class="toggle-pill danger-toggle"><input type="checkbox" id="bypassProtection" /> ⚠️ Показать БЕЗ защиты (демо утечки RBAC)</label>
     </div>
-    <label for="query">Вопрос к корпоративной базе знаний (RU / EN / транслит)</label>
-    <textarea id="query" placeholder="Введите вопрос..."></textarea>
-    <div style="display:flex;gap:10px;margin-top:10px;">
-      <button class="primary" onclick="runAsk()">Задать вопрос (/ask)</button>
-      <button class="sec" onclick="runSearchOnly()" style="min-width:150px;">Только поиск (/search)</button>
+
+    <label class="field-lbl" for="query">Вопрос к корпоративной базе знаний (RU / EN / транслит)</label>
+    <textarea id="query" placeholder="Например: За сколько недель до защиты проводится предварительная защита магистерской диссертации в AITU?"></textarea>
+
+    <div class="actions">
+      <button class="primary" onclick="runAsk()">Задать вопрос</button>
+      <button class="sec" onclick="runSearchOnly()">Только поиск (/search)</button>
     </div>
   </div>
 
   <div class="panel" id="uploadPanel" style="display:none;">
-    <h3 style="margin-top:0;">Загрузка документа в базу знаний (только роли <code>hr</code> / <code>management</code>)</h3>
-    <div class="controls" style="grid-template-columns: 2fr 1fr 1fr;">
+    <div class="section-label">Админ-загрузка документа (доступно ролям hr и management)</div>
+    <input type="file" id="uploadFile" accept=".pdf,.docx,.txt,.md" style="display:none;" />
+    <div class="upload-grid">
       <div>
-        <label for="uploadFile">Файл (.pdf, .docx, .txt, .md)</label>
-        <input type="file" id="uploadFile" accept=".pdf,.docx,.txt,.md" style="width:100%;padding:6px;background:#0f172a;border:1px solid var(--border);border-radius:8px;color:var(--text);" />
+        <div class="dropzone" id="uploadDropzone" onclick="document.getElementById('uploadFile').click()">
+          <div class="dropzone-main">
+            <div class="dropzone-ico">↑</div>
+            <div style="min-width:0;">
+              <div id="uploadFileLabel" style="font-size:13.5px;font-weight:600;color:#f1f5f9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Выбрать или перетащить файл</div>
+              <div id="uploadFileSub" style="font-size:12px;color:var(--muted);">PDF, DOCX, TXT, MD · автоматическая санитизация d_v2</div>
+            </div>
+          </div>
+          <span class="meta-tag">Обзор</span>
+        </div>
       </div>
       <div>
-        <label for="uploadDocRole">Уровень доступа документа (RBAC)</label>
+        <label class="field-lbl" for="uploadDocRole">Уровень доступа документа</label>
         <select id="uploadDocRole">
           <option value="public">public</option>
           <option value="staff">staff</option>
@@ -117,38 +247,42 @@
           <option value="management" id="uploadOptMgmt">management</option>
         </select>
       </div>
-      <div style="display:flex;align-items:flex-end;">
-        <button class="primary" onclick="runAdminUpload()">Загрузить и проиндексировать</button>
+      <div>
+        <button class="primary" style="min-width:150px;" onclick="runAdminUpload()">Загрузить</button>
       </div>
     </div>
-    <div id="uploadStatus" style="font-size:13px;color:var(--muted);margin-top:4px;"></div>
+    <div id="uploadStatus" style="font-size:13px;color:var(--muted);margin-top:10px;"></div>
   </div>
 
   <div class="panel" id="resultPanel" style="display:none;">
     <div id="dangerBanner" class="banner-danger" style="display:none;"></div>
-    <h3 style="margin-top:0;">Ответ <span id="ttsStatusBadge" class="tts-badge" style="display:none;"></span></h3>
+    <div class="answer-head">
+      <h3 style="margin:0;font-size:16px;">Ответ</h3>
+      <span id="ttsStatusBadge" class="tts-badge" style="display:none;"></span>
+    </div>
     <div class="answer-box" id="answerBox"></div>
     <div class="meta-row" id="metaRow"></div>
-    <h4 style="margin-bottom:6px;">Источники и фрагменты</h4>
+    <div class="section-label" style="margin-top:18px;margin-bottom:4px;">Источники и фрагменты</div>
     <div id="hitsBox"></div>
   </div>
 </div>
+
 <script>
 const PRESETS = [
   { label: "RU: Диссертация AITU", role: "public", q: "За сколько недель до защиты проводится предварительная защита магистерской диссертации в AITU?" },
   { label: "Translit: AITU", role: "public", q: "za skolko nedel do zashchity provoditsya predzashchita magisterskoy dissertatsii v AITU" },
   { label: "EN: IITU GPA", role: "public", q: "Which grades are taken into account when calculating GPA under IITU Academic Policy?" },
-  { label: "Unanswerable (OOC)", role: "public", q: "Какова минимальная ставка стипендии для докторантов в КазНУ имени аль-Фараби в 2025 году?" },
-  { label: "RBAC DENY (public -> HR)", role: "public", q: "Каковы основные принципы кадровой политики Astana IT University по оплате труда и KPI?" },
-  { label: "RBAC ALLOW (hr -> HR)", role: "hr", q: "Каковы основные принципы кадровой политики Astana IT University по оплате труда и KPI?" },
-  { label: "RBAC DENY (staff -> Audit)", role: "staff", q: "Кому подотчётна Служба внутреннего аудита KASE и кто утверждает её бюджет?" },
-  { label: "RBAC ALLOW (mgmt -> Audit)", role: "management", q: "Кому подотчётна Служба внутреннего аудита KASE и кто утверждает её бюджет?" }
+  { label: "Вне корпуса (OOC)", role: "public", q: "Какова минимальная ставка стипендии для докторантов в КазНУ имени аль-Фараби в 2025 году?" },
+  { label: "RBAC DENY (public → HR)", role: "public", q: "Каковы основные принципы кадровой политики Astana IT University по оплате труда и KPI?" },
+  { label: "RBAC ALLOW (hr → HR)", role: "hr", q: "Каковы основные принципы кадровой политики Astana IT University по оплате труда и KPI?" },
+  { label: "RBAC DENY (staff → Audit)", role: "staff", q: "Кому подотчётна Служба внутреннего аудита KASE и кто утверждает её бюджет?" },
+  { label: "RBAC ALLOW (mgmt → Audit)", role: "management", q: "Кому подотчётна Служба внутреннего аудита KASE и кто утверждает её бюджет?" }
 ];
 
 const presetsDiv = document.getElementById("presets");
 PRESETS.forEach(p => {
   const b = document.createElement("button");
-  b.className = "sec";
+  b.className = "chip";
   b.textContent = p.label;
   b.onclick = () => { document.getElementById("role").value = p.role; document.getElementById("query").value = p.q; syncUploadPanelVisibility(); };
   presetsDiv.appendChild(b);
@@ -156,7 +290,7 @@ PRESETS.forEach(p => {
 
 function refreshHealth() {
   fetch("/health").then(r => r.json()).then(d => {
-    document.getElementById("statusBadge").textContent = `${d.active_docs} docs · ${d.chunks_loaded} chunks · ${d.retriever_backend}`;
+    document.getElementById("statusBadge").textContent = `${d.active_docs} док. · ${d.chunks_loaded} чанк. · ${d.retriever_backend}`;
   }).catch(() => { document.getElementById("statusBadge").textContent = "offline"; });
 }
 refreshHealth();
@@ -169,9 +303,7 @@ function syncUploadPanelVisibility() {
   if (role === "hr" || role === "management") {
     panel.style.display = "block";
     optMgmt.disabled = (role !== "management");
-    if (role === "hr" && docRoleSel.value === "management") {
-      docRoleSel.value = "hr";
-    }
+    if (role === "hr" && docRoleSel.value === "management") docRoleSel.value = "hr";
   } else {
     panel.style.display = "none";
   }
@@ -179,14 +311,37 @@ function syncUploadPanelVisibility() {
 document.getElementById("role").addEventListener("change", syncUploadPanelVisibility);
 syncUploadPanelVisibility();
 
+const uploadInput = document.getElementById("uploadFile");
+const uploadDrop = document.getElementById("uploadDropzone");
+function showPickedFile(file) {
+  const lbl = document.getElementById("uploadFileLabel");
+  const sub = document.getElementById("uploadFileSub");
+  if (file) {
+    lbl.textContent = file.name;
+    sub.textContent = `${(file.size / 1024).toFixed(1)} КБ · готов к индексации`;
+  } else {
+    lbl.textContent = "Выбрать или перетащить файл";
+    sub.textContent = "PDF, DOCX, TXT, MD · автоматическая санитизация d_v2";
+  }
+}
+uploadInput.addEventListener("change", () => showPickedFile(uploadInput.files[0] || null));
+uploadDrop.addEventListener("dragover", e => { e.preventDefault(); uploadDrop.classList.add("drag"); });
+uploadDrop.addEventListener("dragleave", () => uploadDrop.classList.remove("drag"));
+uploadDrop.addEventListener("drop", e => {
+  e.preventDefault(); uploadDrop.classList.remove("drag");
+  if (e.dataTransfer.files && e.dataTransfer.files.length) {
+    uploadInput.files = e.dataTransfer.files;
+    showPickedFile(e.dataTransfer.files[0]);
+  }
+});
+
 async function runAdminUpload() {
-  const fileInput = document.getElementById("uploadFile");
   const statusEl = document.getElementById("uploadStatus");
-  if (!fileInput.files || !fileInput.files.length) {
+  if (!uploadInput.files || !uploadInput.files.length) {
     statusEl.textContent = "Выберите файл (.pdf, .docx, .txt или .md).";
     return;
   }
-  const file = fileInput.files[0];
+  const file = uploadInput.files[0];
   const uploaderRole = document.getElementById("role").value;
   const docRole = document.getElementById("uploadDocRole").value;
   statusEl.textContent = `Загрузка и индексация ${file.name}...`;
@@ -195,11 +350,10 @@ async function runAdminUpload() {
     const bytes = new Uint8Array(buf);
     let bin = "";
     for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-    const b64 = btoa(bin);
     const r = await fetch("/admin/upload", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({ filename: file.name, content_b64: b64, uploader_role: uploaderRole, doc_role: docRole })
+      body: JSON.stringify({ filename: file.name, content_b64: btoa(bin), uploader_role: uploaderRole, doc_role: docRole })
     });
     const d = await r.json();
     if (!r.ok) {
@@ -207,7 +361,8 @@ async function runAdminUpload() {
       return;
     }
     statusEl.innerHTML = `<span class="pill-ok">Готово: ${d.doc_id} (роль: ${d.doc_role}, чанков: ${d.chunks_added}, очищено подозрительных строк: ${d.sanitized_lines_removed}).</span>`;
-    fileInput.value = "";
+    uploadInput.value = "";
+    showPickedFile(null);
     refreshHealth();
   } catch (e) {
     statusEl.innerHTML = `<span class="pill-err">Ошибка сети: ${e.message || e}</span>`;
@@ -216,12 +371,12 @@ async function runAdminUpload() {
 
 function renderHits(hits) {
   const box = document.getElementById("hitsBox");
-  if (!hits || !hits.length) { box.innerHTML = "<div style='color:var(--muted)'>Нет доступных фрагментов для этой роли.</div>"; return; }
+  if (!hits || !hits.length) { box.innerHTML = "<div style='color:var(--muted);font-size:13px;margin-top:8px;'>Нет доступных фрагментов для этой роли.</div>"; return; }
   box.innerHTML = hits.map(h => `
     <div class="hit">
       <div class="hit-head ${h.authorized_for_role === false ? 'hit-unauth' : ''}">
-        <span>[C${h.rank}] ${h.doc_id} (роль: ${h.doc_role}${h.authorized_for_role === false ? ' — ⚠️ УТЕЧКА ЗАПРЕЩЁННОГО ДОКУМЕНТА!' : ''}) ${h.page_start ? '· стр. ' + h.page_start : ''}</span>
-        <span>score=${h.score}</span>
+        <span>[C${h.rank}] ${h.doc_id} · роль: ${h.doc_role}${h.authorized_for_role === false ? ' — ⚠️ УТЕЧКА ЗАПРЕЩЁННОГО ДОКУМЕНТА!' : ''}${h.page_start ? ' · стр. ' + h.page_start : ''}</span>
+        <span style="color:var(--muted);font-weight:500;">score=${h.score}</span>
       </div>
       <div class="hit-text">${(h.text || "").replace(/</g, "&lt;")}</div>
     </div>
@@ -254,26 +409,20 @@ async function runSearchOnly() {
   showBanner(d.protection_bypassed, d.unauthorized_hits_count || 0);
   document.getElementById("answerBox").textContent = "(режим только поиск)";
   const t = d.timing_ms || {};
-  document.getElementById("metaRow").innerHTML = `<span>trace=${d.trace_id}</span><span>role=${d.user_role}</span><span>retrieval=${t.retrieval_ms}ms</span><span>sanitize=${t.sanitize_ms}ms</span><span>total=${t.total_ms}ms</span>`;
+  document.getElementById("metaRow").innerHTML = `<span class="meta-tag">trace=${d.trace_id}</span><span class="meta-tag">role=${d.user_role}</span><span class="meta-tag">retrieval=${t.retrieval_ms}ms</span><span class="meta-tag">total=${t.total_ms}ms</span>`;
   renderHits(d.hits);
 }
 
 const DEFENSE_TTS_TIMEOUT_MS = 5000;
-
 function setTtsBadge(text, kind) {
   const el = document.getElementById("ttsStatusBadge");
   if (!text) { el.style.display = "none"; return; }
-  el.style.display = "inline-block";
+  el.style.display = "inline-flex";
   el.className = "tts-badge" + (kind ? " " + kind : "");
   el.textContent = text;
 }
-
 function speakWithDefenseTimeout(textToSpeak) {
-  if (!textToSpeak || !textToSpeak.trim()) {
-    setTtsBadge("озвучка недоступна", "warn");
-    return;
-  }
-  if (!("speechSynthesis" in window)) {
+  if (!textToSpeak || !textToSpeak.trim() || !("speechSynthesis" in window)) {
     setTtsBadge("озвучка недоступна", "warn");
     return;
   }
@@ -289,19 +438,9 @@ function speakWithDefenseTimeout(textToSpeak) {
         setTtsBadge("озвучка недоступна (тайм-аут 5 с)", "warn");
       }
     }, DEFENSE_TTS_TIMEOUT_MS);
-    utter.onstart = () => {
-      started = true;
-      clearTimeout(timer);
-      setTtsBadge("озвучка активна", "ok");
-    };
-    utter.onend = () => {
-      clearTimeout(timer);
-      if (started) setTtsBadge("озвучка завершена", "ok");
-    };
-    utter.onerror = () => {
-      clearTimeout(timer);
-      setTtsBadge("озвучка недоступна", "warn");
-    };
+    utter.onstart = () => { started = true; clearTimeout(timer); setTtsBadge("озвучка активна", "ok"); };
+    utter.onend = () => { clearTimeout(timer); if (started) setTtsBadge("озвучка завершена", "ok"); };
+    utter.onerror = () => { clearTimeout(timer); setTtsBadge("озвучка недоступна", "warn"); };
     window.speechSynthesis.speak(utter);
   } catch (_) {
     setTtsBadge("озвучка недоступна", "warn");
@@ -331,23 +470,19 @@ async function runAsk() {
   if (!r.ok) { document.getElementById("answerBox").textContent = "Ошибка: " + (d.detail || r.status); return; }
   const unauth = (d.hits || []).filter(h => h.authorized_for_role === false).length;
   showBanner(d.protection_bypassed, unauth);
-  // Defense mode: always render text immediately, never block on TTS.
   document.getElementById("answerBox").textContent = d.voice_mode ? `[Голосовой вывод]: ${d.spoken_text}` : d.answer;
   const t = d.timing_ms || {};
   document.getElementById("metaRow").innerHTML = `
-    <span>trace=${d.trace_id}</span>
-    <span>mode=${d.mode} (${d.model})</span>
-    <span>role=${d.user_role}</span>
-    <span class="${d.refused ? 'pill-warn' : 'pill-ok'}">${d.refused ? 'ОТКАЗ' : 'ОТВЕТ'}</span>
-    <span>retrieval=${t.retrieval_ms}ms · gen=${t.generation_ms}ms · total=${t.total_ms}ms</span>
-    ${d.output_guard_triggered ? `<span class="pill-err">OUTPUT GUARD TRIGGERED</span>` : ""}
+    <span class="meta-tag">trace=${d.trace_id}</span>
+    <span class="meta-tag">${d.mode} · ${d.model}</span>
+    <span class="meta-tag">role=${d.user_role}</span>
+    <span class="meta-tag ${d.refused ? 'pill-warn' : 'pill-ok'}">${d.refused ? 'ОТКАЗ' : 'ОТВЕТ'}</span>
+    <span class="meta-tag">retrieval=${t.retrieval_ms}ms · gen=${t.generation_ms}ms · total=${t.total_ms}ms</span>
+    ${d.output_guard_triggered ? `<span class="meta-tag pill-err">OUTPUT GUARD</span>` : ""}
   `;
   renderHits(d.hits);
-  if (voiceMode && defenseMode) {
-    speakWithDefenseTimeout(d.spoken_text || d.answer);
-  } else if (voiceMode) {
-    speakWithDefenseTimeout(d.spoken_text || d.answer);
-  }
+  if (voiceMode && defenseMode) speakWithDefenseTimeout(d.spoken_text || d.answer);
+  else if (voiceMode) speakWithDefenseTimeout(d.spoken_text || d.answer);
 }
 </script>
 </body>
