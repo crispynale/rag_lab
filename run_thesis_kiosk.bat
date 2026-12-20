@@ -7,7 +7,7 @@ set "RAG_DIR=%~dp0"
 for %%I in ("%~dp0..\Avara_Widget") do set "AVARA_DIR=%%~fI"
 
 echo ==================================================
-echo   AVARA + rag_lab Thesis Kiosk - Quick Start
+echo   AVARA + rag_lab Corporate Chat Widget - Quick Start
 echo ==================================================
 echo   rag_lab:      %RAG_DIR%
 echo   Avara_Widget: %AVARA_DIR%

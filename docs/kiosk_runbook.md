@@ -1,4 +1,4 @@
-# Kiosk Runbook: запуск, проверка и переключение режимов (`AVARA + rag_lab`)
+# Runbook чат-виджета: запуск, проверка и переключение режимов (`AVARA + rag_lab`)
 
 **Платформа:** Windows 11, NVIDIA RTX 3070 8 GB VRAM, Ollama (`gemma4:e2b`), `rag_lab` (`127.0.0.1:8090`), `Avara_Widget-thesis-rag` (`127.0.0.1:8080`, ветка `thesis/rag-integration`).
 
@@ -6,7 +6,7 @@
 
 ## 1. Запуск и остановка одной командой
 
-### Запуск «киоск-демо» (локальный режим по умолчанию)
+### Запуск «виджет-демо» (локальный режим по умолчанию)
 ```powershell
 cd "D:\Univesrity based\Self_Study\Programming\Antigravity\rag_lab"
 .\scripts\start_kiosk_demo.ps1 -Mode local
@@ -46,7 +46,7 @@ Invoke-RestMethod http://127.0.0.1:8080/api/settings
 
 ---
 
-## 4. Замеры «киоск целиком» (30 последовательных вопросов, `results/m3_block5/kiosk_benchmark_30q.json`)
+## 4. Замеры «чат-виджет целиком» (30 последовательных вопросов, `results/m3_block5/kiosk_benchmark_30q.json`)
 
 | Показатель | Измеренное значение | Комментарий |
 |---|---:|---|
@@ -71,7 +71,7 @@ Invoke-RestMethod http://127.0.0.1:8080/api/settings
 
 **Корректировка вывода Миссии 3:** аналитический прогноз Миссии 3 (`6.59 GB`) не учитывал реальную видеопамять Windows WDDM (`2.38 GB`) и WebGL 3D-аватара Chrome (`+844 MB`, вдвое выше оценки `400 MB`). На 8 ГБ видеокарте одновременное удержание GPU-реранкера и `gemma4:e2b` приводит к `HTTP 503` в Ollama. Перенос реранкера на CPU (`RAG_LAB_RERANKER_DEVICE=cpu`, `top_5 = 1 183 ms`) обеспечивает **`30/30` стабильной работы**, пик **`5.16 GB ≤ 7.2 GB`**, запас `2.67 GB` и дрейф `-19.8 MB` — эта конфигурация закреплена по умолчанию для режима `local` в `scripts/start_kiosk_demo.ps1`.
 
-### 4.2. Профиль киоска по умолчанию в `thesis-v1.3`: «3D-аватар выключен, голос включён» + прогретый GPU-реранкер (Миссии 5–6)
+### 4.2. Профиль чат-виджета по умолчанию в `thesis-v1.3`: «3D-аватар выключен, голос включён» + прогретый GPU-реранкер (Миссии 5–6)
 Единые определения всех задержек приведены в `docs/metrics_definitions.md` (`results/m6/canonical_latencies.json`).
 - В `src/App.jsx` (`DEFAULT_SETTINGS`) установлено **`showAvatar: false`** при сохранённом **`audioEnabled: true`** (экономия VRAM Chrome: `651 MB`).
 - В `rag_lab/service/app.py` добавлен **прогрев реранкера на старте сервиса** (`reranker_warmed_up=True`).
@@ -95,5 +95,5 @@ Invoke-RestMethod http://127.0.0.1:8080/api/settings
 
 1. **`uvicorn.exe` в `Avara_Widget\backend\.venv`:** запускатели пересозданы в Миссии 4 (Блок B) — теперь работают и `uvicorn.exe`, и `python.exe -m uvicorn`.
 2. **Ollama не отвечает (`ConnectionRefusedError` на 11434):** запустите `ollama serve` или перезапустите `start_kiosk_demo.ps1`.
-3. **Задержка или обрыв звука Edge-TTS (WS close 1006):** внешнее ограничение облачного Microsoft Edge-TTS; для промышленного киоска рекомендуется переключение на локальный CPU-TTS (Piper / Silero ONNX, `~200 ms`, `0 MB VRAM`).
+3. **Задержка или обрыв звука Edge-TTS (WS close 1006):** внешнее ограничение облачного Microsoft Edge-TTS; для промышленного чат-виджета рекомендуется переключение на локальный CPU-TTS (Piper / Silero ONNX, `~200 ms`, `0 MB VRAM`).
 4. **Нехватка VRAM на видеокартах ≤ 6 GB:** переведите реранкер `bge-reranker-v2-m3` на CPU с `top_n=5` (`1.18 s`, `0 MB VRAM`) и/или снизьте `num_ctx` в Ollama до `2048`.
