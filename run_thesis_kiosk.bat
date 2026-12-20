@@ -27,7 +27,7 @@ REM 2. Start rag_lab Corporate RAG Service (127.0.0.1:8090)
 REM Default profile: local (gemma4:e2b) + GPU reranker (safe for showAvatar=false; <=6.7 GB VRAM).
 REM If you turn 3D avatar ON, change RAG_LAB_RERANKER_DEVICE=cpu below.
 echo [2/4] Starting rag_lab RAG Service: http://127.0.0.1:8090
-start "rag_lab RAG Service (8090)" cmd /k "cd /d ""%RAG_DIR%"" && set RAG_LAB_DEFAULT_MODE=local && set RAG_LAB_RERANKER_DEVICE=cuda && .venv\Scripts\python.exe -m uvicorn rag_lab.service.app:app --host 127.0.0.1 --port 8090"
+start "rag_lab RAG Service (8090)" cmd /k "cd /d ""%RAG_DIR%"" && set RAG_LAB_DEFAULT_MODE=local && set RAG_LAB_OLLAMA_MODEL=gemma4:e2b && set RAG_LAB_RERANKER_DEVICE=cuda && .venv\Scripts\python.exe -m uvicorn rag_lab.service.app:app --host 127.0.0.1 --port 8090"
 timeout /t 3 /nobreak >nul
 
 REM 3. Start AVARA Backend (127.0.0.1:8080) from Avara_Widget (main includes thesis/rag-integration)
