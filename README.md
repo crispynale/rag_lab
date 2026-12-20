@@ -14,7 +14,7 @@
   - `cloud` — облачная генерация и сравнение с `file_search`.
 - **RBAC и безопасность**: строгий предфильтр по ролям (`public`, `staff`, `hr`, `management`), многоуровневая защита от prompt-инъекций (`d_v2`) и отказоустойчивый порог воздержания от ответа (abstention gate).
 - **Загрузка новых документов в реальном времени**: эндпоинт `POST /admin/upload` (только для ролей `hr` и `management`) с санитизацией чанков, доиндексацией в живой BM25-индекс и сохранением в `corpus/raw/uploads/uploaded_docs.jsonl`.
-- **Интеграция с AVARA Widget + встроенный веб-интерфейс**: единый батник `run_thesis_kiosk.bat` и автономная демо-страница `http://127.0.0.1:8090/`.
+- **Интеграция с AVARA Widget + встроенный веб-интерфейс**: единый батник `run_thesis_widget.bat` и автономная демо-страница `http://127.0.0.1:8090/`.
 
 ## Интерфейс и возможности
 
@@ -40,7 +40,7 @@
 - `eval/` — эталонные и проверенные наборы (`goldset_final_auto.jsonl`, `validation_level="auto_triple"`).
 - `configs/` — YAML-конфигурации ингеста и экспериментов.
 - `scripts/` — скрипты запуска экспериментов (`run_all.py`), проверки утверждений (`verify_claims.py`), демо-сценариев (`run_demo_scenarios.py`) и запуска виджета.
-- `docs/` — сводка к защите ([DEFENSE_START_HERE.md](docs/DEFENSE_START_HERE.md)), итоговые результаты ([results_final.md](docs/results_final.md)), руководство по запуску ([kiosk_runbook.md](docs/kiosk_runbook.md)), отчёты по безопасности и автономный резервный показ ([demo_fallback.html](docs/demo_fallback.html)).
+- `docs/` — сводка к защите ([DEFENSE_START_HERE.md](docs/DEFENSE_START_HERE.md)), итоговые результаты ([results_final.md](docs/results_final.md)), руководство по запуску ([widget_runbook.md](docs/widget_runbook.md)), отчёты по безопасности и автономный резервный показ ([demo_fallback.html](docs/demo_fallback.html)).
 - `tests/` — модульные и сервисные тесты (`pytest`).
 
 ## Быстрый старт (Windows)
@@ -48,7 +48,7 @@
 ### 1. Запуск всего стека одной командой (Ollama + `rag_lab` + AVARA Widget)
 Двойной клик или в терминале:
 ```bat
-run_thesis_kiosk.bat
+run_thesis_widget.bat
 ```
 Скрипт проверяет/поднимает Ollama (`gemma4:e2b`), запускает `rag_lab` на `http://127.0.0.1:8090`, бэкенд AVARA на `http://127.0.0.1:8080` и фронтенд виджета на `http://127.0.0.1:5173`.
 

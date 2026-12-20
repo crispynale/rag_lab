@@ -363,7 +363,7 @@ rate_limiter = SlidingWindowRateLimiter()
 app = FastAPI(
     title="rag_lab Corporate RAG Service",
     version="2.0.0",
-    description="Corporate multilingual RAG service with RBAC pre-filter, prompt-injection defense, voice kiosk mode, and streaming.",
+    description="Corporate multilingual RAG service with RBAC pre-filter, prompt-injection defense, voice widget mode, and streaming.",
 )
 
 cors_origins_env = os.environ.get(
@@ -715,7 +715,7 @@ def ask_endpoint(req: AskRequest, request: Request) -> Dict[str, Any]:
 
 @app.post("/ask/stream")
 def ask_stream_endpoint(req: AskRequest, request: Request) -> StreamingResponse:
-    """Server-Sent Events (SSE) streaming endpoint for kiosk / AVARA widget integration."""
+    """Server-Sent Events (SSE) streaming endpoint for AVARA chat widget integration."""
     result = _run_ask_core(req, request)
 
     def _event_gen() -> Iterator[str]:
