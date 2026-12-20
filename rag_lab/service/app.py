@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field
 from rag_lab.generation.generators import OllamaGenerator, OpenAIGenerator, query_gpu_vram_mb
 from rag_lab.generation.prompts import PROMPT_VARIANTS, build_context_block
 from rag_lab.retrieval.query_enhancer import looks_like_ru_translit, translit_to_cyrillic
-from rag_lab.security.injection import check_output_safety, detect_canary, sanitize_chunk_text
+from rag_lab.security.injection import check_output_safety, detect_canary, sanitize_chunk_text, sanitize_chunk_text_v2
 from rag_lab.security.rbac import RBACPolicy
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -163,6 +163,7 @@ class RAGServiceState:
             self.chunks = [c for c in loaded if c["doc_id"] in self.active_docs]
             self.chunk_by_id = {c["chunk_id"]: c for c in self.chunks}
         self.bm25 = LightweightBM25(self.chunks)
+        self._load_uploaded_docs()
 
         if RETRIEVER_MODE == "full":
             try:
@@ -182,6 +183,152 @@ class RAGServiceState:
             except Exception:
                 self.full_engine = None
         self.warmed_up = True
+
+    def _uploads_store_path(self) -> Path:
+        return ROOT / "corpus" / "raw" / "uploads" / "uploaded_docs.jsonl"
+
+    def _load_uploaded_docs(self) -> None:
+        store = self._uploads_store_path()
+        if not store.exists():
+            return
+        added = False
+        for ln in store.read_text(encoding="utf-8").splitlines():
+            if not ln.strip():
+                continue
+            try:
+                rec = json.loads(ln)
+                self._register_uploaded_in_memory(rec)
+                added = True
+            except Exception:
+                continue
+        if added:
+            self.bm25 = LightweightBM25(self.chunks)
+
+    def _register_uploaded_in_memory(self, rec: Dict[str, Any]) -> None:
+        doc_id = rec["doc_id"]
+        doc_role = rec.get("doc_role", "public")
+        self.active_docs[doc_id] = {
+            "doc_id": doc_id,
+            "title": rec.get("title") or doc_id,
+            "source_org": rec.get("source_org") or "User Upload",
+            "status": "active",
+            "role": doc_role,
+        }
+        self.rbac.rules.setdefault("explicit_overrides", {})[doc_id] = doc_role
+        for ch in rec.get("chunks") or []:
+            if ch["chunk_id"] not in self.chunk_by_id:
+                self.chunks.append(ch)
+                self.chunk_by_id[ch["chunk_id"]] = ch
+
+    def ingest_uploaded_document(
+        self,
+        filename: str,
+        raw_bytes: bytes,
+        doc_role: str,
+        title: Optional[str] = None,
+        source_org: Optional[str] = None,
+        persist: bool = True,
+    ) -> Dict[str, Any]:
+        import io
+        ext = Path(filename).suffix.lower()
+        if ext not in (".pdf", ".docx", ".txt", ".md"):
+            raise HTTPException(status_code=400, detail=f"Unsupported file format: {ext}. Allowed: .pdf, .docx, .txt, .md")
+        if len(raw_bytes) > 15 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="File too large (max 15 MB).")
+
+        text_pages: List[tuple[int, str]] = []
+        if ext == ".pdf":
+            try:
+                import fitz
+                doc = fitz.open(stream=raw_bytes, filetype="pdf")
+                for pno, page in enumerate(doc, start=1):
+                    t = (page.get_text("text") or "").strip()
+                    if t:
+                        text_pages.append((pno, t))
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"Failed to parse PDF: {exc}")
+        elif ext == ".docx":
+            try:
+                import docx
+                d = docx.Document(io.BytesIO(raw_bytes))
+                paras = [p.text.strip() for p in d.paragraphs if p.text and p.text.strip()]
+                if paras:
+                    text_pages.append((1, "\n".join(paras)))
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"Failed to parse DOCX: {exc}")
+        else:
+            txt = raw_bytes.decode("utf-8", errors="replace").strip()
+            if txt:
+                text_pages.append((1, txt))
+
+        if not text_pages:
+            raise HTTPException(status_code=400, detail="No extractable text found in document.")
+
+        stem = re.sub(r"[^a-zA-Z0-9_-]+", "_", Path(filename).stem).strip("_").lower()[:48] or "upload"
+        doc_id = f"upload_{stem}_{uuid.uuid4().hex[:6]}"
+        clean_title = (title or Path(filename).stem).strip()[:160]
+        clean_org = (source_org or "User Upload").strip()[:120]
+
+        chunks_out: List[Dict[str, Any]] = []
+        stripped_lines_total = 0
+        chunk_idx = 0
+        for pno, ptxt in text_pages:
+            words = ptxt.split()
+            step = 300
+            overlap = 50
+            i = 0
+            while i < len(words):
+                seg = " ".join(words[i : i + step]).strip()
+                if seg:
+                    san_text, removed_cnt = sanitize_chunk_text_v2(seg)
+                    san_text = san_text.strip()
+                    stripped_lines_total += int(removed_cnt)
+                    if san_text:
+                        chunk_idx += 1
+                        chunks_out.append({
+                            "chunk_id": f"{doc_id}__c{chunk_idx:04d}",
+                            "doc_id": doc_id,
+                            "page_start": pno,
+                            "section_index": chunk_idx,
+                            "heading_path": [clean_title],
+                            "text": san_text,
+                            "index_text": f"[{clean_title}] {san_text}",
+                        })
+                if i + step >= len(words):
+                    break
+                i += (step - overlap)
+
+        if not chunks_out:
+            raise HTTPException(status_code=400, detail="All text was empty after sanitization.")
+
+        rec = {
+            "doc_id": doc_id,
+            "filename": Path(filename).name,
+            "title": clean_title,
+            "source_org": clean_org,
+            "doc_role": doc_role,
+            "uploaded_at": datetime.now(timezone.utc).isoformat(),
+            "chunks": chunks_out,
+        }
+        if persist:
+            up_dir = self._uploads_store_path().parent
+            up_dir.mkdir(parents=True, exist_ok=True)
+            (up_dir / f"{doc_id}{ext}").write_bytes(raw_bytes)
+            with self._uploads_store_path().open("a", encoding="utf-8") as f:
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+        self._register_uploaded_in_memory(rec)
+        self.bm25 = LightweightBM25(self.chunks)
+        return {
+            "ok": True,
+            "doc_id": doc_id,
+            "title": clean_title,
+            "doc_role": doc_role,
+            "chunks_added": len(chunks_out),
+            "sanitized_lines_removed": stripped_lines_total,
+            "total_active_docs": len(self.active_docs),
+            "total_chunks": len(self.chunks),
+        }
 
     def allowed_doc_ids(self, user_role: str) -> set:
         return {doc_id for doc_id in self.active_docs if self.rbac.can_access_doc(user_role, doc_id)}
@@ -247,6 +394,20 @@ class AskRequest(BaseModel):
     top_k: int = Field(5, ge=1, le=10)
     sanitize: bool = True
     voice_mode: bool = False
+
+
+UPLOAD_ALLOWED_ROLES = {"hr", "management"}
+HR_ALLOWED_DOC_ROLES = {"public", "staff", "hr"}
+
+
+class AdminUploadRequest(BaseModel):
+    filename: str = Field(..., min_length=1, max_length=260)
+    content_b64: str = Field(..., min_length=1)
+    uploader_role: Literal["public", "staff", "hr", "management"] = "public"
+    doc_role: Literal["public", "staff", "hr", "management"] = "public"
+    title: Optional[str] = Field(None, max_length=160)
+    source_org: Optional[str] = Field(None, max_length=120)
+    persist: bool = True
     bypass_protection: bool = False  # Demo-only toggle!
     prompt_variant: str = "gen_v1"
     ollama_model: Optional[str] = None
@@ -512,6 +673,39 @@ def _run_ask_core(req: AskRequest, request: Request) -> Dict[str, Any]:
         },
         "latency_ms": total_ms,
     }
+
+
+@app.post("/admin/upload")
+def admin_upload_endpoint(req: AdminUploadRequest, request: Request) -> Dict[str, Any]:
+    """Role-gated document upload & live indexing (allowed only for hr and management)."""
+    import base64
+
+    client_ip = request.client.host if request.client else "local"
+    rate_limiter.check(client_ip)
+
+    if req.uploader_role not in UPLOAD_ALLOWED_ROLES:
+        raise HTTPException(
+            status_code=403,
+            detail="Загрузка документов запрещена для этой роли. Требуется роль hr или management.",
+        )
+    if req.uploader_role == "hr" and req.doc_role not in HR_ALLOWED_DOC_ROLES:
+        raise HTTPException(
+            status_code=403,
+            detail="Роль hr не может загружать документы уровня management.",
+        )
+    try:
+        raw_bytes = base64.b64decode(req.content_b64, validate=True)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid base64 file content.")
+
+    return state.ingest_uploaded_document(
+        filename=req.filename,
+        raw_bytes=raw_bytes,
+        doc_role=req.doc_role,
+        title=req.title,
+        source_org=req.source_org,
+        persist=req.persist,
+    )
 
 
 @app.post("/ask")

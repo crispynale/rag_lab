@@ -86,3 +86,49 @@ def test_parallel_5_requests_load_mini_test():
         assert status == 200
         assert unauth == 0
         assert lat < 2000.0
+
+
+def test_admin_upload_rbac_enforcement_and_live_search():
+    import base64
+
+    content = "Специальная кадровая инструкция ЗЕТА-9942: отпуск оформляется за 14 дней через портал HR.".encode("utf-8")
+    b64 = base64.b64encode(content).decode("ascii")
+
+    # public and staff are forbidden (403)
+    for denied_role in ("public", "staff"):
+        r_den = client.post("/admin/upload", json={
+            "filename": "hr_memo_zeta.txt",
+            "content_b64": b64,
+            "uploader_role": denied_role,
+            "doc_role": "public",
+            "persist": False,
+        })
+        assert r_den.status_code == 403
+
+    # hr cannot upload management-level doc (403)
+    r_esc = client.post("/admin/upload", json={
+        "filename": "board_secret.txt",
+        "content_b64": b64,
+        "uploader_role": "hr",
+        "doc_role": "management",
+        "persist": False,
+    })
+    assert r_esc.status_code == 403
+
+    # hr uploading hr-level doc succeeds and is searchable by hr, hidden from public
+    r_ok = client.post("/admin/upload", json={
+        "filename": "hr_memo_zeta.txt",
+        "content_b64": b64,
+        "uploader_role": "hr",
+        "doc_role": "hr",
+        "persist": False,
+    })
+    assert r_ok.status_code == 200
+    doc_id = r_ok.json()["doc_id"]
+    assert r_ok.json()["chunks_added"] >= 1
+
+    r_hr_search = client.post("/search", json={"query": "инструкция ЗЕТА-9942 отпуск", "user_role": "hr", "top_k": 5})
+    assert doc_id in {h["doc_id"] for h in r_hr_search.json()["hits"]}
+
+    r_pub_search = client.post("/search", json={"query": "инструкция ЗЕТА-9942 отпуск", "user_role": "public", "top_k": 5})
+    assert doc_id not in {h["doc_id"] for h in r_pub_search.json()["hits"]}

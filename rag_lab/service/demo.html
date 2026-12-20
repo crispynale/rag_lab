@@ -101,6 +101,29 @@
     </div>
   </div>
 
+  <div class="panel" id="uploadPanel" style="display:none;">
+    <h3 style="margin-top:0;">Загрузка документа в базу знаний (только роли <code>hr</code> / <code>management</code>)</h3>
+    <div class="controls" style="grid-template-columns: 2fr 1fr 1fr;">
+      <div>
+        <label for="uploadFile">Файл (.pdf, .docx, .txt, .md)</label>
+        <input type="file" id="uploadFile" accept=".pdf,.docx,.txt,.md" style="width:100%;padding:6px;background:#0f172a;border:1px solid var(--border);border-radius:8px;color:var(--text);" />
+      </div>
+      <div>
+        <label for="uploadDocRole">Уровень доступа документа (RBAC)</label>
+        <select id="uploadDocRole">
+          <option value="public">public</option>
+          <option value="staff">staff</option>
+          <option value="hr" selected>hr</option>
+          <option value="management" id="uploadOptMgmt">management</option>
+        </select>
+      </div>
+      <div style="display:flex;align-items:flex-end;">
+        <button class="primary" onclick="runAdminUpload()">Загрузить и проиндексировать</button>
+      </div>
+    </div>
+    <div id="uploadStatus" style="font-size:13px;color:var(--muted);margin-top:4px;"></div>
+  </div>
+
   <div class="panel" id="resultPanel" style="display:none;">
     <div id="dangerBanner" class="banner-danger" style="display:none;"></div>
     <h3 style="margin-top:0;">Ответ <span id="ttsStatusBadge" class="tts-badge" style="display:none;"></span></h3>
@@ -127,13 +150,69 @@ PRESETS.forEach(p => {
   const b = document.createElement("button");
   b.className = "sec";
   b.textContent = p.label;
-  b.onclick = () => { document.getElementById("role").value = p.role; document.getElementById("query").value = p.q; };
+  b.onclick = () => { document.getElementById("role").value = p.role; document.getElementById("query").value = p.q; syncUploadPanelVisibility(); };
   presetsDiv.appendChild(b);
 });
 
-fetch("/health").then(r => r.json()).then(d => {
-  document.getElementById("statusBadge").textContent = `${d.active_docs} docs · ${d.chunks_loaded} chunks · ${d.retriever_backend}`;
-}).catch(() => { document.getElementById("statusBadge").textContent = "offline"; });
+function refreshHealth() {
+  fetch("/health").then(r => r.json()).then(d => {
+    document.getElementById("statusBadge").textContent = `${d.active_docs} docs · ${d.chunks_loaded} chunks · ${d.retriever_backend}`;
+  }).catch(() => { document.getElementById("statusBadge").textContent = "offline"; });
+}
+refreshHealth();
+
+function syncUploadPanelVisibility() {
+  const role = document.getElementById("role").value;
+  const panel = document.getElementById("uploadPanel");
+  const optMgmt = document.getElementById("uploadOptMgmt");
+  const docRoleSel = document.getElementById("uploadDocRole");
+  if (role === "hr" || role === "management") {
+    panel.style.display = "block";
+    optMgmt.disabled = (role !== "management");
+    if (role === "hr" && docRoleSel.value === "management") {
+      docRoleSel.value = "hr";
+    }
+  } else {
+    panel.style.display = "none";
+  }
+}
+document.getElementById("role").addEventListener("change", syncUploadPanelVisibility);
+syncUploadPanelVisibility();
+
+async function runAdminUpload() {
+  const fileInput = document.getElementById("uploadFile");
+  const statusEl = document.getElementById("uploadStatus");
+  if (!fileInput.files || !fileInput.files.length) {
+    statusEl.textContent = "Выберите файл (.pdf, .docx, .txt или .md).";
+    return;
+  }
+  const file = fileInput.files[0];
+  const uploaderRole = document.getElementById("role").value;
+  const docRole = document.getElementById("uploadDocRole").value;
+  statusEl.textContent = `Загрузка и индексация ${file.name}...`;
+  try {
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    const b64 = btoa(bin);
+    const r = await fetch("/admin/upload", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ filename: file.name, content_b64: b64, uploader_role: uploaderRole, doc_role: docRole })
+    });
+    const d = await r.json();
+    if (!r.ok) {
+      statusEl.innerHTML = `<span class="pill-err">Ошибка (${r.status}): ${d.detail || "не удалось загрузить"}</span>`;
+      return;
+    }
+    statusEl.innerHTML = `<span class="pill-ok">Готово: ${d.doc_id} (роль: ${d.doc_role}, чанков: ${d.chunks_added}, очищено подозрительных строк: ${d.sanitized_lines_removed}).</span>`;
+    fileInput.value = "";
+    refreshHealth();
+  } catch (e) {
+    statusEl.innerHTML = `<span class="pill-err">Ошибка сети: ${e.message || e}</span>`;
+  }
+}
 
 function renderHits(hits) {
   const box = document.getElementById("hitsBox");
