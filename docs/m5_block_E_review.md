@@ -1,4 +1,4 @@
-# Отчёт по Блоку E Миссии 5 — Заморозка и релиз `thesis-v1.2` (`m5_block_E_review.md`)
+﻿# Отчёт по Блоку E Миссии 5 — Заморозка и релиз `thesis-v1.2` (`m5_block_E_review.md`)
 
 **Дата:** 2026-12-20 | **Теги:** `m5-E-done`, `thesis-v1.2`
 
@@ -10,7 +10,7 @@
   - `rag_lab/.venv-retrieval`: **`31/31 passed`** (`3.59 s`).
   - `scripts/verify_claims.py`: **`26/26 passed`**.
 - `Avara_Widget` (`main`, коммит `6ea5c5d`): **`4/4 passed`** (`test_thesis_rag_integration.py`), `npm run build:extension` PASS (`8.52 s`), `git status` чист (`main...origin/main [ahead 6]`, push не выполнялся).
-- `Codex\Xbet`: существует, не изменялся.
+- `Codex\legacy_folder`: существует, не изменялся.
 
 ## 2. Новые и обновлённые финальные артефакты
 - `docs/DEFENSE_START_HERE.md` — одностраничная шпаргалка к защите (запуск 1 командой, 12 ключевых чисел с ДИ, 15 вопросов, список запрещённых утверждений).

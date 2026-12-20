@@ -1,4 +1,4 @@
-# Итоговый отчёт Миссии 3 (`final_report_m3.md`, тег `thesis-v1.0`)
+﻿# Итоговый отчёт Миссии 3 (`final_report_m3.md`, тег `thesis-v1.0`)
 
 ## 1. Сводка в 15 строк
 1. Миссия 3 выполнена полностью (Блоки 0–7, теги `m3-0-done`..`m3-7-done` и заморозка **`thesis-v1.0`**).
@@ -35,10 +35,10 @@
 ---
 
 ## 3. Аудит изменений вне `rag_lab` (из Блока 0, `docs/change_audit.md`)
-- **`Antigravity\Xbet` → `Antigravity\Avara_Widget`:** переименовано в конце Миссии 2 + локальный коммит `c5bb3e3` на `main` (`ahead 1` относительно `origin/main`). Побочный эффект: `.exe`-обёртки (`uvicorn.exe`, `pip.exe`) в `backend\.venv\Scripts\` содержат старый путь и возвращают `exit=1` (при этом `python.exe -m uvicorn` и `python.exe -m pip` работают исправно).
-- **`Antigravity\Xbet-thesis-rag` → `Antigravity\Avara_Widget-thesis-rag`:** worktree перепривязан `git worktree repair`, коммит `8602979` перезаписан `amend` → `079640a` (старый хеш сохранён в reflog worktree).
+- **`Antigravity\legacy_folder` → `Antigravity\Avara_Widget`:** переименовано в конце Миссии 2 + локальный коммит `c5bb3e3` на `main` (`ahead 1` относительно `origin/main`). Побочный эффект: `.exe`-обёртки (`uvicorn.exe`, `pip.exe`) в `backend\.venv\Scripts\` содержат старый путь и возвращают `exit=1` (при этом `python.exe -m uvicorn` и `python.exe -m pip` работают исправно).
+- **`Antigravity\legacy_folder-thesis-rag` → `Antigravity\Avara_Widget-thesis-rag`:** worktree перепривязан `git worktree repair`, коммит `8602979` перезаписан `amend` → `079640a` (старый хеш сохранён в reflog worktree).
 - **`rag_lab`:** вся история git была переписана в конце Миссии 2 с очисткой reflog и `gc` — старые хеши локально не сохранились; все 16 тегов пересозданы.
-- **`Codex\Xbet`:** не изменялся. В Миссии 3 правило 2 соблюдено строго: ни одна папка/ветка/история не переносилась и не переписывалась, `Avara_Widget` не модифицировался.
+- **`Codex\legacy_folder`:** не изменялся. В Миссии 3 правило 2 соблюдено строго: ни одна папка/ветка/история не переносилась и не переписывалась, `Avara_Widget` не модифицировался.
 
 ---
 
